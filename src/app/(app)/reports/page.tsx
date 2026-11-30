@@ -470,7 +470,7 @@ function TransactionsReport() {
   const [from, setFrom] = useState(firstOfMonth());
   const [to, setTo] = useState(new Date().toISOString().slice(0, 10));
   const [view, setView] = useState<"passed" | "other">("passed");
-  const [cat, setCat] = useState(""); // "" = all categories
+  const [cats, setCats] = useState<Set<string>>(new Set()); // empty = all categories
   const [rows, setRows] = useState<TxRow[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -487,23 +487,35 @@ function TransactionsReport() {
     load();
   }, [load]);
 
-  // Distinct categories present in the loaded range (for the filter dropdown).
+  // Distinct categories present in the loaded range (for the filter chips).
   const allCats = [...new Set(rows.map((r) => r.category).filter((c): c is string => !!c))].sort(
     (a, b) => a.localeCompare(b, "he"),
   );
-  const filtered = cat ? rows.filter((r) => r.category === cat) : rows;
+  const filtered = cats.size ? rows.filter((r) => r.category != null && cats.has(r.category)) : rows;
   const passed = filtered.filter((r) => r.passed);
   const failed = filtered.filter((r) => !r.passed);
   const sum = (list: TxRow[]) =>
     list.reduce((s, t) => s + Number(t.amountIls ?? t.amount), 0);
   const shown = view === "passed" ? passed : failed;
+  const toggleCat = (c: string) =>
+    setCats((prev) => {
+      const n = new Set(prev);
+      if (n.has(c)) n.delete(c);
+      else n.add(c);
+      return n;
+    });
+  const chipCls = (active: boolean) =>
+    `rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors ${
+      active
+        ? "border-brand-500 bg-brand-50 text-brand-700"
+        : "border-slate-200 bg-white text-slate-500 hover:border-slate-300"
+    }`;
 
-  // Download the current filter (date range + category) to Excel — all rows,
-  // with a status column, so the file is complete regardless of the open tab.
+  // Download ONLY the open tab (עבר בהצלחה / הכל אחר), respecting the category filter.
   async function exportExcel() {
-    if (filtered.length === 0) return;
+    if (shown.length === 0) return;
     const XLSX = await import("xlsx");
-    const data = filtered.map((t) => ({
+    const data = shown.map((t) => ({
       "תאריך": formatDate(t.date),
       "שם": t.name,
       "קטגוריה": t.category ?? "",
@@ -517,7 +529,9 @@ function TransactionsReport() {
     const wb = XLSX.utils.book_new();
     wb.Workbook = { Views: [{ RTL: true }] };
     XLSX.utils.book_append_sheet(wb, ws, "עסקאות");
-    XLSX.writeFile(wb, `עסקאות${cat ? `-${cat}` : ""}-${from}-${to}.xlsx`);
+    const catTag = cats.size === 1 ? `-${[...cats][0]}` : cats.size > 1 ? `-${cats.size}-קטגוריות` : "";
+    const viewTag = view === "passed" ? "עבר" : "לא-עבר";
+    XLSX.writeFile(wb, `עסקאות-${viewTag}${catTag}-${from}-${to}.xlsx`);
   }
 
   return (
@@ -532,26 +546,32 @@ function TransactionsReport() {
           <label className="label">עד תאריך</label>
           <input type="date" className="input" value={to} onChange={(e) => setTo(e.target.value)} />
         </div>
-        <div>
-          <label className="label">קטגוריה</label>
-          <select className="input" value={cat} onChange={(e) => setCat(e.target.value)}>
-            <option value="">כל הקטגוריות</option>
-            {allCats.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-        </div>
         <button
           type="button"
           className="btn-secondary"
           onClick={exportExcel}
-          disabled={filtered.length === 0}
+          disabled={shown.length === 0}
         >
-          ⬇️ הורד אקסל
+          ⬇️ הורד אקסל ({view === "passed" ? "עבר" : "אחר"})
         </button>
       </div>
+
+      {/* Category filter — multi-select chips (none selected = all) */}
+      {allCats.length > 0 && (
+        <div className="mb-4">
+          <div className="mb-1.5 text-xs font-semibold text-slate-400">סינון לפי קטגוריה (אפשר לבחור כמה)</div>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => setCats(new Set())} className={chipCls(cats.size === 0)}>
+              הכל
+            </button>
+            {allCats.map((c) => (
+              <button key={c} type="button" onClick={() => toggleCat(c)} className={chipCls(cats.has(c))}>
+                {c}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Summary */}
       <div className="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
