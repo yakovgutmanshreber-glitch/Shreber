@@ -470,6 +470,7 @@ function TransactionsReport() {
   const [from, setFrom] = useState(firstOfMonth());
   const [to, setTo] = useState(new Date().toISOString().slice(0, 10));
   const [view, setView] = useState<"passed" | "other">("passed");
+  const [cat, setCat] = useState(""); // "" = all categories
   const [rows, setRows] = useState<TxRow[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -486,11 +487,38 @@ function TransactionsReport() {
     load();
   }, [load]);
 
-  const passed = rows.filter((r) => r.passed);
-  const failed = rows.filter((r) => !r.passed);
+  // Distinct categories present in the loaded range (for the filter dropdown).
+  const allCats = [...new Set(rows.map((r) => r.category).filter((c): c is string => !!c))].sort(
+    (a, b) => a.localeCompare(b, "he"),
+  );
+  const filtered = cat ? rows.filter((r) => r.category === cat) : rows;
+  const passed = filtered.filter((r) => r.passed);
+  const failed = filtered.filter((r) => !r.passed);
   const sum = (list: TxRow[]) =>
     list.reduce((s, t) => s + Number(t.amountIls ?? t.amount), 0);
   const shown = view === "passed" ? passed : failed;
+
+  // Download the current filter (date range + category) to Excel — all rows,
+  // with a status column, so the file is complete regardless of the open tab.
+  async function exportExcel() {
+    if (filtered.length === 0) return;
+    const XLSX = await import("xlsx");
+    const data = filtered.map((t) => ({
+      "תאריך": formatDate(t.date),
+      "שם": t.name,
+      "קטגוריה": t.category ?? "",
+      "סכום": Number(t.amount),
+      "סכום (₪)": Number(t.amountIls ?? t.amount),
+      "מקור": t.source === "api" ? "קשר" : "ידני",
+      "סטטוס": t.passed ? "עבר בהצלחה" : t.statusText ?? "לא עבר",
+    }));
+    const ws = XLSX.utils.json_to_sheet(data);
+    ws["!cols"] = [{ wch: 12 }, { wch: 20 }, { wch: 18 }, { wch: 12 }, { wch: 12 }, { wch: 8 }, { wch: 14 }];
+    const wb = XLSX.utils.book_new();
+    wb.Workbook = { Views: [{ RTL: true }] };
+    XLSX.utils.book_append_sheet(wb, ws, "עסקאות");
+    XLSX.writeFile(wb, `עסקאות${cat ? `-${cat}` : ""}-${from}-${to}.xlsx`);
+  }
 
   return (
     <div>
@@ -504,6 +532,25 @@ function TransactionsReport() {
           <label className="label">עד תאריך</label>
           <input type="date" className="input" value={to} onChange={(e) => setTo(e.target.value)} />
         </div>
+        <div>
+          <label className="label">קטגוריה</label>
+          <select className="input" value={cat} onChange={(e) => setCat(e.target.value)}>
+            <option value="">כל הקטגוריות</option>
+            {allCats.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </div>
+        <button
+          type="button"
+          className="btn-secondary"
+          onClick={exportExcel}
+          disabled={filtered.length === 0}
+        >
+          ⬇️ הורד אקסל
+        </button>
       </div>
 
       {/* Summary */}
@@ -511,8 +558,8 @@ function TransactionsReport() {
         <div className="card relative overflow-hidden p-5">
           <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-l from-brand-400 to-brand-600" />
           <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">סה״כ עסקאות</div>
-          <div className="num mt-2 text-2xl font-extrabold text-slate-800">{formatCurrency(sum(rows))}</div>
-          <div className="num mt-0.5 text-xs text-slate-400">{rows.length} תנועות</div>
+          <div className="num mt-2 text-2xl font-extrabold text-slate-800">{formatCurrency(sum(filtered))}</div>
+          <div className="num mt-0.5 text-xs text-slate-400">{filtered.length} תנועות</div>
         </div>
         <div className="card relative overflow-hidden p-5">
           <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-l from-emerald-400 to-emerald-600" />
