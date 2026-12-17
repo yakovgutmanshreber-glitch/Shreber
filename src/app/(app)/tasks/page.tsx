@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { api } from "@/lib/client";
+import { api, peek } from "@/lib/client";
+import { usePersistedState } from "@/lib/usePersistedState";
 import { formatDateTime } from "@/lib/format";
 import { Modal, PageHeader, EmptyState, ConfirmButton } from "@/components/ui";
 import { TaskForm, type Task } from "@/components/TaskForm";
@@ -24,16 +25,15 @@ function StatusBadge({ task }: { task: Task }) {
 }
 
 export default function TasksPage() {
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [tasks, setTasks] = useState<Task[]>(() => peek<Task[]>("/api/tasks") ?? []);
+  const [loading, setLoading] = useState(() => peek("/api/tasks") === undefined);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Task | null>(null);
   const [testMsg, setTestMsg] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
-  const [tab, setTab] = useState<"tasks" | "recordings">("tasks");
+  const [tab, setTab] = usePersistedState<"tasks" | "recordings">("tasks:tab", "tasks");
 
   const load = useCallback(async () => {
-    setLoading(true);
     setTasks(await api<Task[]>("/api/tasks"));
     setLoading(false);
   }, []);
@@ -42,11 +42,13 @@ export default function TasksPage() {
   }, [load]);
 
   async function toggleDone(t: Task) {
-    await api(`/api/tasks/${t.id}`, { method: "PATCH", body: { done: !t.done } });
+    setTasks((prev) => prev.map((x) => (x.id === t.id ? { ...x, done: !t.done } : x)));
+    await api(`/api/tasks/${t.id}`, { method: "PATCH", body: { done: !t.done } }).catch(() => {});
     load();
   }
   async function remove(id: number) {
-    await api(`/api/tasks/${id}`, { method: "DELETE" });
+    setTasks((prev) => prev.filter((x) => x.id !== id));
+    await api(`/api/tasks/${id}`, { method: "DELETE" }).catch(() => {});
     load();
   }
   async function sendTest() {

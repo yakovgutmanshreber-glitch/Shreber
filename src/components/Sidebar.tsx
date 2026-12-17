@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
 import { useEffect, useState } from "react";
+import { getLastPath } from "@/components/NavMemory";
 
 // Today's Hebrew date + this week's parsha (auto), shown under the logo.
 function HebrewDateChip() {
@@ -190,6 +191,22 @@ export function Sidebar({ userName, role }: { userName: string; role: "admin" | 
   }
   const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/");
 
+  // Clicking a section returns to where you were last inside it (e.g. the contact
+  // you had open). Clicking the section you're already in goes to its main list.
+  const [, setTick] = useState(0);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  useEffect(() => {
+    const bump = () => setTick((n) => n + 1);
+    window.addEventListener("nav-memory", bump);
+    return () => window.removeEventListener("nav-memory", bump);
+  }, []);
+  const hrefFor = (href: string) => {
+    if (isActive(href)) return href;
+    const last = mounted ? getLastPath(href) : null;
+    return last && (last === href || last.startsWith(href + "/") || last.startsWith(href + "?")) ? last : href;
+  };
+
   return (
     <aside className="fixed inset-y-0 right-0 z-30 flex w-[76px] flex-col border-l border-white/5 bg-gradient-to-b from-[#141a2e] via-[#111629] to-[#0c0f1d] text-slate-300 lg:w-[264px]">
       {/* Logo */}
@@ -211,7 +228,7 @@ export function Sidebar({ userName, role }: { userName: string; role: "admin" | 
           return (
             <Link
               key={item.href}
-              href={item.href}
+              href={hrefFor(item.href)}
               title={item.label}
               className={`relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
                 active ? "bg-white/10 text-white" : "text-slate-400 hover:bg-white/5 hover:text-slate-200"

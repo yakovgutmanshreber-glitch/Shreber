@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import Link from "next/link";
-import { api } from "@/lib/client";
+import { api, peek } from "@/lib/client";
 import { Modal, PageHeader, EmptyState } from "@/components/ui";
 import { ContactForm } from "@/components/ContactForm";
 import { ListManager, type ListOption } from "@/components/ListManager";
@@ -21,9 +21,9 @@ interface ContactRow {
 }
 
 export default function ContactsPage() {
-  const [contacts, setContacts] = useState<ContactRow[]>([]);
+  const [contacts, setContacts] = useState<ContactRow[]>(() => peek<ContactRow[]>("/api/contacts") ?? []);
   const [q, setQ] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => peek("/api/contacts") === undefined);
   const [modalOpen, setModalOpen] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkContactsOpen, setBulkContactsOpen] = useState(false);
@@ -67,7 +67,6 @@ export default function ContactsPage() {
   }, [loadOptions]);
 
   const load = useCallback(async (query = "") => {
-    setLoading(true);
     const data = await api<ContactRow[]>(`/api/contacts${query ? `?q=${encodeURIComponent(query)}` : ""}`);
     setContacts(data);
     setLoading(false);

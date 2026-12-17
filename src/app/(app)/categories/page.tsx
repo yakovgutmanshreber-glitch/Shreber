@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { api } from "@/lib/client";
+import { api, peek } from "@/lib/client";
 import { formatCurrency } from "@/lib/format";
 import { Modal, PageHeader, EmptyState, ConfirmButton } from "@/components/ui";
 
@@ -25,13 +25,12 @@ const ALL_SCOPES = SCOPE_OPTIONS.map((s) => s.value);
 const scopeLabel = (v: string) => SCOPE_OPTIONS.find((s) => s.value === v)?.label ?? v;
 
 export default function CategoriesPage() {
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [categories, setCategories] = useState<Category[]>(() => peek<Category[]>("/api/categories") ?? []);
+  const [loading, setLoading] = useState(() => peek("/api/categories") === undefined);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Category | null>(null);
 
   const load = useCallback(async () => {
-    setLoading(true);
     setCategories(await api<Category[]>("/api/categories"));
     setLoading(false);
   }, []);
@@ -41,7 +40,8 @@ export default function CategoriesPage() {
   }, [load]);
 
   async function remove(id: number) {
-    await api(`/api/categories/${id}`, { method: "DELETE" });
+    setCategories((prev) => prev.filter((c) => c.id !== id));
+    await api(`/api/categories/${id}`, { method: "DELETE" }).catch(() => {});
     load();
   }
 

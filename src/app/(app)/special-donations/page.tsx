@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { api } from "@/lib/client";
+import { api, peek } from "@/lib/client";
+import { usePersistedState } from "@/lib/usePersistedState";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { CURRENCY } from "@/lib/constants";
 import { Modal, EmptyState, ConfirmButton } from "@/components/ui";
@@ -59,32 +60,35 @@ const sumLabel = (rows: { amount: number; currency?: number }[]) => {
 const fullName = (c: { firstName: string; lastName: string | null }) =>
   `${c.firstName}${c.lastName ? " " + c.lastName : ""}`;
 
+type SDData = {
+  records: Row[];
+  gilyonot: Gilyon[];
+  latestGilyonId: number | null;
+  contactSummaries: Record<number, ContactSummary>;
+};
+
 export default function SpecialDonationsPage() {
-  const [records, setRecords] = useState<Row[]>([]);
-  const [gilyonot, setGilyonot] = useState<Gilyon[]>([]);
-  const [latestGilyonId, setLatestGilyonId] = useState<number | null>(null);
-  const [contacts, setContacts] = useState<ContactLite[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Seed from the last fetch so returning to this tab shows data instantly.
+  const cached = peek<SDData>("/api/special-donations");
+  const [records, setRecords] = useState<Row[]>(cached?.records ?? []);
+  const [gilyonot, setGilyonot] = useState<Gilyon[]>(cached?.gilyonot ?? []);
+  const [latestGilyonId, setLatestGilyonId] = useState<number | null>(cached?.latestGilyonId ?? null);
+  const [contacts, setContacts] = useState<ContactLite[]>(() => peek<ContactLite[]>("/api/contacts") ?? []);
+  const [loading, setLoading] = useState(!cached);
   const [open, setOpen] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
   const [editing, setEditing] = useState<Row | null>(null);
   const [preselectGilyon, setPreselectGilyon] = useState<number | null>(null); // gilyon for a new record
-  const [filterGilyon, setFilterGilyon] = useState(""); // "" = all
-  const [onlyInGilyon, setOnlyInGilyon] = useState(false); // show only records that entered the gilyon
-  const [options, setOptions] = useState<ListOption[]>([]);
-  const [summaries, setSummaries] = useState<Record<number, ContactSummary>>({});
-  const [months, setMonths] = useState(3); // שיחות window
-  const [threshold, setThreshold] = useState<number | "">(""); // obligation amount filter
+  const [filterGilyon, setFilterGilyon] = usePersistedState("sd:filterGilyon", ""); // "" = all
+  const [onlyInGilyon, setOnlyInGilyon] = usePersistedState("sd:onlyInGilyon", false); // only records that entered the gilyon
+  const [options, setOptions] = useState<ListOption[]>(() => peek<ListOption[]>("/api/list-options") ?? []);
+  const [summaries, setSummaries] = useState<Record<number, ContactSummary>>(cached?.contactSummaries ?? {});
+  const [months, setMonths] = usePersistedState("sd:months", 3); // שיחות window
+  const [threshold, setThreshold] = usePersistedState<number | "">("sd:threshold", ""); // obligation amount filter
 
   const load = useCallback(async () => {
-    setLoading(true);
     const [data, cts, opts] = await Promise.all([
-      api<{
-        records: Row[];
-        gilyonot: Gilyon[];
-        latestGilyonId: number | null;
-        contactSummaries: Record<number, ContactSummary>;
-      }>("/api/special-donations"),
+      api<SDData>("/api/special-donations"),
       api<ContactLite[]>("/api/contacts"),
       api<ListOption[]>("/api/list-options"),
     ]);
@@ -109,7 +113,12 @@ export default function SpecialDonationsPage() {
   }, [load]);
 
   async function remove(id: number) {
-    await api(`/api/special-donations/${id}`, { method: "DELETE" });
+    setRecords((prev) => prev.filter((r) => r.id !== id));
+    try {
+      await api(`/api/special-donations/${id}`, { method: "DELETE" });
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "שגיאה");
+    }
     load();
   }
 

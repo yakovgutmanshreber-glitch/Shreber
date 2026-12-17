@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { api } from "@/lib/client";
+import { api, peek } from "@/lib/client";
 import { PageHeader, EmptyState, ConfirmButton } from "@/components/ui";
 
 interface Template {
@@ -28,12 +28,11 @@ const STARTER_HTML = `<div dir="rtl" style="font-family:Arial,sans-serif;max-wid
 </div>`;
 
 export default function EmailTemplatesPage() {
-  const [templates, setTemplates] = useState<Template[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [templates, setTemplates] = useState<Template[]>(() => peek<Template[]>("/api/email-templates") ?? []);
+  const [loading, setLoading] = useState(() => peek("/api/email-templates") === undefined);
   const [editing, setEditing] = useState<Template | "new" | null>(null);
 
   const load = useCallback(async () => {
-    setLoading(true);
     setTemplates(await api<Template[]>("/api/email-templates"));
     setLoading(false);
   }, []);

@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { Sidebar } from "@/components/Sidebar";
 import { TodayTasksPopup } from "@/components/TodayTasksPopup";
+import { NavMemory } from "@/components/NavMemory";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const session = await auth();
@@ -17,6 +18,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <div className="mx-auto w-full max-w-[1800px] px-5 py-8 sm:px-8 lg:px-10">{children}</div>
       </main>
       <TodayTasksPopup />
+      <NavMemory />
     </div>
   );
 }

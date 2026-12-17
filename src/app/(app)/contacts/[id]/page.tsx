@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback, useRef, use } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { api } from "@/lib/client";
+import { api, peek } from "@/lib/client";
 import { formatCurrency, formatMoney, formatDate, currencyIso } from "@/lib/format";
 import { PAYMENT_METHOD, statusLabel, KESHER_SUCCESS_CODES } from "@/lib/constants";
 import {
@@ -189,8 +189,8 @@ function OngoingSummaryStrip({ s }: { s: NonNullable<ReturnType<typeof ongoingSu
 export default function ContactProfile({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
-  const [contact, setContact] = useState<Contact | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [contact, setContact] = useState<Contact | null>(() => peek<Contact>(`/api/contacts/${id}`) ?? null);
+  const [loading, setLoading] = useState(() => peek(`/api/contacts/${id}`) === undefined);
   const [editOpen, setEditOpen] = useState(false);
   const [oblOpen, setOblOpen] = useState(false);
   const [cardsOpen, setCardsOpen] = useState(false);
@@ -214,7 +214,6 @@ export default function ContactProfile({ params }: { params: Promise<{ id: strin
   const [rates, setRates] = useState<Record<string, number>>({});
 
   const load = useCallback(async () => {
-    setLoading(true);
     const data = await api<Contact>(`/api/contacts/${id}`);
     setContact(data);
     setLoading(false);
@@ -230,10 +229,28 @@ export default function ContactProfile({ params }: { params: Promise<{ id: strin
   useEffect(() => {
     if (didInitCollapse.current || !contact) return;
     didInitCollapse.current = true;
+    // Returning to this contact: restore which groups were open/closed.
+    try {
+      const saved = sessionStorage.getItem(`contact:${id}:collapsed`);
+      if (saved) {
+        setCollapsedCats(new Set(JSON.parse(saved) as string[]));
+        return;
+      }
+    } catch {
+      /* ignore */
+    }
     const cats = new Set<string>();
     for (const o of contact.obligations) cats.add(o.category?.category ?? "ללא קטגוריה");
     setCollapsedCats(cats);
-  }, [contact]);
+  }, [contact, id]);
+  useEffect(() => {
+    if (!didInitCollapse.current) return;
+    try {
+      sessionStorage.setItem(`contact:${id}:collapsed`, JSON.stringify([...collapsedCats]));
+    } catch {
+      /* ignore */
+    }
+  }, [collapsedCats, id]);
 
   useEffect(() => {
     api<{ code: string; rateToIls: number }[]>("/api/currency-rates")

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
-import { api } from "@/lib/client";
+import { api, peek } from "@/lib/client";
 import { formatDateTime } from "@/lib/format";
 import { Modal, PageHeader, EmptyState } from "@/components/ui";
 
@@ -26,12 +26,11 @@ const KIND_LABEL: Record<string, string> = {
 };
 
 export default function SentEmailsPage() {
-  const [rows, setRows] = useState<SentEmail[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [rows, setRows] = useState<SentEmail[]>(() => peek<SentEmail[]>("/api/sent-emails") ?? []);
+  const [loading, setLoading] = useState(() => peek("/api/sent-emails") === undefined);
   const [view, setView] = useState<SentEmail | null>(null);
 
   const load = useCallback(async () => {
-    setLoading(true);
     setRows(await api<SentEmail[]>("/api/sent-emails"));
     setLoading(false);
   }, []);

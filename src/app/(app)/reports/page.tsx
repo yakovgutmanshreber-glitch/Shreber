@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import Link from "next/link";
-import { api } from "@/lib/client";
+import { api, peek } from "@/lib/client";
+import { usePersistedState } from "@/lib/usePersistedState";
 import { formatMoney, formatCurrency, formatDate } from "@/lib/format";
 import { PAYMENT_METHOD, statusLabel } from "@/lib/constants";
 import { Modal, PageHeader, EmptyState, ConfirmButton, TxStatusBadge, ObligationStatusBadge } from "@/components/ui";
@@ -27,14 +28,13 @@ type ObligationDetail = ObligationData & {
 };
 
 function DebtsReport() {
-  const [rows, setRows] = useState<Row[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [rows, setRows] = useState<Row[]>(() => peek<Row[]>("/api/reports/outstanding") ?? []);
+  const [loading, setLoading] = useState(() => peek("/api/reports/outstanding") === undefined);
   const [payRow, setPayRow] = useState<Row | null>(null);
   const [payCards, setPayCards] = useState<SavedCard[]>([]);
   const [detail, setDetail] = useState<ObligationDetail | null>(null);
 
   const load = useCallback(async () => {
-    setLoading(true);
     setRows(await api<Row[]>("/api/reports/outstanding"));
     setLoading(false);
   }, []);
@@ -227,7 +227,6 @@ function UncategorizedReport() {
   const [saving, setSaving] = useState<number | null>(null);
 
   const load = useCallback(async () => {
-    setLoading(true);
     setRows(await api<UncatObl[]>("/api/obligations?uncategorized=true"));
     setLoading(false);
   }, []);
@@ -385,7 +384,7 @@ const REPORTS: {
 ];
 
 export default function ReportsPage() {
-  const [active, setActive] = useState<ReportKey | null>(null);
+  const [active, setActive] = usePersistedState<ReportKey | null>("reports:active", null);
   const current = REPORTS.find((r) => r.key === active);
 
   if (active && current) {
@@ -467,15 +466,16 @@ function firstOfMonth() {
 }
 
 function TransactionsReport() {
-  const [from, setFrom] = useState(firstOfMonth());
-  const [to, setTo] = useState(new Date().toISOString().slice(0, 10));
-  const [view, setView] = useState<"passed" | "other">("passed");
-  const [cats, setCats] = useState<Set<string>>(new Set()); // empty = all categories
+  const [from, setFrom] = usePersistedState("reports:tx:from", firstOfMonth());
+  const [to, setTo] = usePersistedState("reports:tx:to", new Date().toISOString().slice(0, 10));
+  const [view, setView] = usePersistedState<"passed" | "other">("reports:tx:view", "passed");
+  const [catList, setCatList] = usePersistedState<string[]>("reports:tx:cats", []); // empty = all categories
+  const cats = useMemo(() => new Set(catList), [catList]);
+  const setCats = (next: Set<string>) => setCatList([...next]);
   const [rows, setRows] = useState<TxRow[]>([]);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
-    setLoading(true);
     const params = new URLSearchParams();
     if (from) params.set("from", from);
     if (to) params.set("to", to);
@@ -498,11 +498,11 @@ function TransactionsReport() {
     list.reduce((s, t) => s + Number(t.amountIls ?? t.amount), 0);
   const shown = view === "passed" ? passed : failed;
   const toggleCat = (c: string) =>
-    setCats((prev) => {
+    setCatList((prev) => {
       const n = new Set(prev);
       if (n.has(c)) n.delete(c);
       else n.add(c);
-      return n;
+      return [...n];
     });
   const chipCls = (active: boolean) =>
     `rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors ${
@@ -723,7 +723,6 @@ function UnlinkedReport() {
   const [incomeBusy, setIncomeBusy] = useState(false);
 
   const load = useCallback(async () => {
-    setLoading(true);
     setData(await api("/api/reports/unlinked"));
     setLoading(false);
   }, []);
