@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { handler, serialize, ApiError } from "@/lib/api";
+import { convertToIls } from "@/lib/currency";
 
 async function getId(ctx: { params: Promise<Record<string, string>> }) {
   const { id } = await ctx.params;
@@ -17,6 +18,7 @@ export const POST = handler(async (_req, ctx) => {
     const existing = await prisma.obligation.findUnique({ where: { id: d.obligationId } });
     if (existing) return serialize({ ok: true, obligationId: existing.id, obligation: existing });
   }
+  const { exchangeRate, amountIls } = await convertToIls(Number(d.amount), d.currency);
   const obligation = await prisma.obligation.create({
     data: {
       kind: "income",
@@ -24,6 +26,9 @@ export const POST = handler(async (_req, ctx) => {
       categoryId: d.categoryId, // the גליון
       chargeType: "onetime",
       recurringAmount: d.amount,
+      currency: d.currency,
+      exchangeRate,
+      amountIls,
       numPayments: 1,
       startDate: d.entryDate ?? new Date(),
       status: "active",

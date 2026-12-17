@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/client";
 import { formatCurrency, formatDate } from "@/lib/format";
+import { CURRENCY } from "@/lib/constants";
 import { Modal, EmptyState, ConfirmButton } from "@/components/ui";
 import { ListManager } from "@/components/ListManager";
 
@@ -38,12 +39,22 @@ interface Row {
   category: { id: number; category: string };
   occasion: string | null;
   amount: number;
+  currency: number;
   donationType: string | null;
   entryDate: string;
   note: string | null;
   inGilyon: boolean;
   obligationId: number | null;
 }
+
+// Sum amounts per currency (a גיליון can mix ₪/$/€…) → "₪100 · $50".
+const sumLabel = (rows: { amount: number; currency?: number }[]) => {
+  const by = new Map<number, number>();
+  for (const r of rows) by.set(r.currency ?? 1, (by.get(r.currency ?? 1) ?? 0) + Number(r.amount));
+  return by.size === 0
+    ? formatCurrency(0)
+    : [...by.entries()].map(([cur, v]) => formatCurrency(v, cur)).join(" · ");
+};
 
 const fullName = (c: { firstName: string; lastName: string | null }) =>
   `${c.firstName}${c.lastName ? " " + c.lastName : ""}`;
@@ -128,13 +139,13 @@ export default function SpecialDonationsPage() {
       String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c] as string));
     const parts = g.rows.filter((r) => r.inGilyon);
     if (parts.length === 0) return alert("אין משתתפים שנכנסו לגיליון זה.");
-    const total = parts.reduce((s, r) => s + Number(r.amount), 0);
+    const total = sumLabel(parts);
     const body = parts
       .map(
         (r) =>
           `<tr><td>${esc(fullName(r.contact))}</td><td>${esc(r.occasion ?? "")}</td><td>${esc(
             r.donationType ?? "",
-          )}</td><td class="num">${formatCurrency(r.amount)}</td></tr>`,
+          )}</td><td class="num">${formatCurrency(r.amount, r.currency)}</td></tr>`,
       )
       .join("");
     const w = window.open("", "_blank", "width=820,height=640");
@@ -153,11 +164,11 @@ export default function SpecialDonationsPage() {
         @media print{body{padding:0;}}
       </style></head><body>
       <h1>גיליון: ${esc(g.name)}</h1>
-      <p class="sub">${parts.length} משתתפים · סה"כ ${formatCurrency(total)}</p>
+      <p class="sub">${parts.length} משתתפים · סה"כ ${total}</p>
       <table>
         <thead><tr><th>שם</th><th>לרגל</th><th>סוג</th><th>סכום</th></tr></thead>
         <tbody>${body}</tbody>
-        <tfoot><tr><td colspan="3">סה"כ</td><td class="num">${formatCurrency(total)}</td></tr></tfoot>
+        <tfoot><tr><td colspan="3">סה"כ</td><td class="num">${total}</td></tr></tfoot>
       </table>
     </body></html>`);
     w.document.close();
@@ -179,7 +190,7 @@ export default function SpecialDonationsPage() {
         id: g.id,
         name: g.category,
         rows,
-        total: rows.reduce((s, r) => s + Number(r.amount), 0),
+        total: sumLabel(rows),
         inCount: rows.filter((r) => r.inGilyon).length,
       };
     });
@@ -291,7 +302,7 @@ export default function SpecialDonationsPage() {
                     נכנסו: <b className="text-emerald-700">{g.inCount}</b>/{g.rows.length}
                   </span>
                   <span className="text-sm text-gray-500">
-                    סך הכל: <b className="text-gray-700">{formatCurrency(g.total)}</b>
+                    סך הכל: <b className="text-gray-700">{g.total}</b>
                   </span>
                   <button className="btn-secondary !py-1.5 text-xs" onClick={() => printGilyon(g)}>
                     🖨 הדפס משתתפים
@@ -331,7 +342,7 @@ export default function SpecialDonationsPage() {
                         </td>
                         <td className="td">{r.occasion ?? "—"}</td>
                         <td className="td">{r.donationType ?? "—"}</td>
-                        <td className="td">{formatCurrency(r.amount)}</td>
+                        <td className="td">{formatCurrency(r.amount, r.currency)}</td>
                         <td className="td">{formatDate(r.entryDate)}</td>
                         <td className="td text-gray-500">{r.note ?? "—"}</td>
                         <td className="td">
@@ -450,6 +461,7 @@ function DonationForm({
     categoryId: record?.categoryId ?? defaultGilyonId ?? ("" as number | ""),
     occasion: record?.occasion ?? "",
     amount: record?.amount ?? 0,
+    currency: record?.currency ?? 1,
     donationType: record?.donationType ?? "",
     entryDate: (record?.entryDate ?? new Date().toISOString()).slice(0, 10),
     note: record?.note ?? "",
@@ -580,7 +592,7 @@ function DonationForm({
           </select>
         </div>
         <div>
-          <label className="label">סכום (₪)</label>
+          <label className="label">סכום</label>
           <input
             type="number"
             step="0.01"
@@ -588,6 +600,20 @@ function DonationForm({
             value={form.amount}
             onChange={(e) => set("amount", Number(e.target.value))}
           />
+        </div>
+        <div>
+          <label className="label">מטבע</label>
+          <select
+            className="input"
+            value={form.currency}
+            onChange={(e) => set("currency", Number(e.target.value))}
+          >
+            {Object.entries(CURRENCY).map(([v, l]) => (
+              <option key={v} value={v}>
+                {l}
+              </option>
+            ))}
+          </select>
         </div>
         <div>
           <label className="label">תאריך</label>

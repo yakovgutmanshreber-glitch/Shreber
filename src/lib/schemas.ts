@@ -184,6 +184,7 @@ export const specialDonationSchema = z.object({
   categoryId: z.coerce.number().int().positive(), // the גליון
   occasion: optionalString, // לרגל
   amount: z.coerce.number().min(0).default(0), // סכום
+  currency: z.coerce.number().int().default(1), // מטבע
   donationType: optionalString, // סוג
   entryDate: z.coerce.date().optional(),
   note: optionalString, // הערה

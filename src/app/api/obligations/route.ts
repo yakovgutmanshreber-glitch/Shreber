@@ -51,10 +51,11 @@ export const POST = handler(async (req) => {
       include: { category: true, contact: true },
     });
     if (toSpecialDonation) {
-      // Full committed amount in ₪: onetime / installments = the stored amount
-      // (installments is already the total); recurring = amount × payments
-      // (an ongoing standing order has no fixed total → a single payment).
-      const base = Number(amountIls ?? data.recurringAmount);
+      // Full committed amount in the obligation's own currency: onetime /
+      // installments = the stored amount (installments is already the total);
+      // recurring = amount × payments (an ongoing standing order has no fixed
+      // total → a single payment).
+      const base = Number(data.recurringAmount);
       const amount =
         data.chargeType === "recurring" && !UNLIMITED_PAYMENTS.has(data.numPayments)
           ? base * data.numPayments
@@ -64,6 +65,7 @@ export const POST = handler(async (req) => {
           contactId: data.contactId!,
           categoryId: data.categoryId!,
           amount,
+          currency: data.currency,
           entryDate: data.startDate,
           note: data.comment ?? null,
           obligationId: created.id,

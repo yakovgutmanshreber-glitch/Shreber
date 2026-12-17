@@ -149,7 +149,8 @@ model SpecialDonation {
   categoryId   Int // the גליון (Category with mainCategory = "גליון")
   category     Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
   occasion     String? // לרגל (dropdown value)
-  amount       Decimal  @default(0) // סכום
+  amount       Decimal  @default(0) // סכום (במטבע שבשדה currency)
+  currency     Int      @default(1) // 1=ILS 2=USD 826=GBP 978=EUR 124=CAD 756=CHF
   donationType String? // סוג (dropdown value)
   entryDate    DateTime @default(now()) // the date field
   note         String? // הערה

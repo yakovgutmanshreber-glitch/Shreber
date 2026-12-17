@@ -82,6 +82,7 @@ export const POST = handler(async (req) => {
       categoryId: data.categoryId,
       occasion: data.occasion,
       amount: data.amount,
+      currency: data.currency,
       donationType: data.donationType,
       entryDate: data.entryDate ?? new Date(),
       note: data.note,
