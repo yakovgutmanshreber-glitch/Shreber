@@ -39,6 +39,8 @@ export const DELETE = handler(async (_req, ctx) => {
     }
     await deleteObligationCascade(d.obligationId);
   }
-  await prisma.specialDonation.delete({ where: { id } });
+  // The obligation delete above already removes the linked donation; deleteMany
+  // is a no-op then, and also covers donations that never had an obligation.
+  await prisma.specialDonation.deleteMany({ where: { id } });
   return { ok: true };
 });

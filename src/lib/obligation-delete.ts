@@ -34,8 +34,8 @@ export async function deleteObligationCascade(
   // orphaned by the SetNull relation). Communications cascade automatically.
   await prisma.transaction.deleteMany({ where: { obligationId: id } });
   await prisma.obligation.delete({ where: { id } });
-  // A תרומה מיוחדת linked to this obligation is no longer "converted".
-  await prisma.specialDonation.updateMany({ where: { obligationId: id }, data: { obligationId: null } });
+  // Keep תרומות מיוחדות in sync: the donation linked to this obligation goes too.
+  await prisma.specialDonation.deleteMany({ where: { obligationId: id } });
 
   // Optionally remove the linked card — only if no OTHER obligation still uses it.
   if (removeCard && cardId) {
