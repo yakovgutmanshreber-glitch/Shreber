@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { handler, serialize, ApiError } from "@/lib/api";
 import { specialDonationSchema } from "@/lib/schemas";
+import { deleteObligationCascade } from "@/lib/obligation-delete";
 
 async function getId(ctx: { params: Promise<Record<string, string>> }) {
   const { id } = await ctx.params;
@@ -23,6 +24,21 @@ export const PATCH = handler(async (req, ctx) => {
 
 export const DELETE = handler(async (_req, ctx) => {
   const id = await getId(ctx);
+  const d = await prisma.specialDonation.findUnique({ where: { id } });
+  if (!d) return { ok: true };
+  // Keep the contact's side in sync: deleting the donation also deletes the
+  // obligation linked to it (and cancels its hok in Kesher). Refuse if the
+  // obligation already has transactions, so payment records aren't wiped silently.
+  if (d.obligationId) {
+    const txCount = await prisma.transaction.count({ where: { obligationId: d.obligationId } });
+    if (txCount > 0) {
+      throw new ApiError(
+        "להתחייבות המקושרת כבר יש עסקאות ולכן לא ניתן למחוק אותה מכאן. יש למחוק אותה מכרטיס איש הקשר.",
+        400,
+      );
+    }
+    await deleteObligationCascade(d.obligationId);
+  }
   await prisma.specialDonation.delete({ where: { id } });
   return { ok: true };
 });
