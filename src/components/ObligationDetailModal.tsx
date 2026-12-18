@@ -8,6 +8,7 @@ import { TransactionForm, type TransactionData } from "@/components/TransactionF
 import { TxStatusBadge, ConfirmButton, ObligationStatusBadge } from "@/components/ui";
 import { ObligationTasksPanel } from "@/components/ObligationTasksPanel";
 import { PAYMENT_METHOD, statusLabel } from "@/lib/constants";
+import { ReceiptNameFields, EMPTY_RECEIPT, receiptBody, type ReceiptNameValue } from "@/components/ReceiptNameFields";
 
 // A single popup that lets you edit an obligation AND manage every transaction
 // belonging to it. Used from the contact profile (and reusable elsewhere).
@@ -36,6 +37,7 @@ export function ObligationDetailModal({
   );
   const [chargeBusy, setChargeBusy] = useState(false);
   const [chargeError, setChargeError] = useState<string | null>(null);
+  const [chargeReceipt, setChargeReceipt] = useState<ReceiptNameValue>(EMPTY_RECEIPT);
   // Charge-the-balance card: pick a saved card OR enter a new one (tokenized).
   const [chargeMode, setChargeMode] = useState<"existing" | "new">(contactCards.length > 0 ? "existing" : "new");
   const [chargeCard, setChargeCard] = useState({ cardNumber: "", cardExpiry: "", cvv: "", cardHolder: "", cardBrand: "", saveCard: true });
@@ -191,8 +193,9 @@ export function ObligationDetailModal({
     try {
       await api(`/api/obligations/${obligation.id}/charge-balance`, {
         method: "POST",
-        body:
-          chargeMode === "existing"
+        body: {
+          ...receiptBody(chargeReceipt),
+          ...(chargeMode === "existing"
             ? { cardId: chargeCardId, amount: amt }
             : {
                 amount: amt,
@@ -202,7 +205,8 @@ export function ObligationDetailModal({
                 cardHolder: chargeCard.cardHolder,
                 cardBrand: chargeCard.cardBrand,
                 saveCard: chargeCard.saveCard,
-              },
+              }),
+        },
       });
       setChargeOpen(false);
       onChanged();
@@ -557,6 +561,9 @@ export function ObligationDetailModal({
                   </button>
                 </div>
               )}
+              <div className="mb-2">
+                <ReceiptNameFields value={chargeReceipt} onChange={setChargeReceipt} />
+              </div>
               {chargeMode === "existing" && contactCards.length > 0 ? (
                 <div className="flex flex-wrap items-center gap-2">
                   <select

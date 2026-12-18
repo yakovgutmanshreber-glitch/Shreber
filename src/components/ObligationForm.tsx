@@ -5,6 +5,7 @@ import { useSession } from "next-auth/react";
 import { api } from "@/lib/client";
 import { formatCurrency, currencyIso } from "@/lib/format";
 import { OBLIGATION_STATUS, PAYMENT_METHOD, OBLIGATION_KIND, CURRENCY } from "@/lib/constants";
+import { ReceiptNameFields, EMPTY_RECEIPT, receiptBody, type ReceiptNameValue } from "@/components/ReceiptNameFields";
 
 interface Category {
   id: number;
@@ -97,6 +98,7 @@ export function ObligationForm({
   );
 
   // Credit-card selection (only relevant for NEW credit obligations).
+  const [receipt, setReceipt] = useState<ReceiptNameValue>(EMPTY_RECEIPT);
   const [cardMode, setCardMode] = useState<"existing" | "new">(
     contactCards.length > 0 ? "existing" : "new",
   );
@@ -285,8 +287,9 @@ export function ObligationForm({
           }
           await api(`/api/obligations/${obligation!.id}/charge-balance`, {
             method: "POST",
-            body:
-              cardMode === "existing" && selectedCardId
+            body: {
+              ...receiptBody(receipt),
+              ...(cardMode === "existing" && selectedCardId
                 ? { cardId: selectedCardId }
                 : {
                     cardNumber: card.cardNumber,
@@ -295,7 +298,8 @@ export function ObligationForm({
                     cardHolder: card.cardHolder,
                     cardBrand: card.cardBrand,
                     saveCard: card.saveCard,
-                  },
+                  }),
+            },
           });
         }
       } else if (isCredit) {
@@ -309,6 +313,7 @@ export function ObligationForm({
           method: "POST",
           body: {
             ...base,
+            ...receiptBody(receipt),
             useCardId: cardMode === "existing" ? selectedCardId : null,
             ...(cardMode === "new"
               ? {
@@ -937,6 +942,10 @@ export function ObligationForm({
           </>
           )}
         </div>
+      )}
+
+      {isCredit && (!isEdit || (editCreditCharge && chargeNow)) && (
+        <ReceiptNameFields value={receipt} onChange={setReceipt} />
       )}
 
       <div>

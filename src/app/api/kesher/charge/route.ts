@@ -2,6 +2,7 @@ import { handler, ApiError, serialize } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import { kesher } from "@/lib/kesher/client";
 import { z } from "zod";
+import { applyReceiptName, receiptNameFields } from "@/lib/receipt-name";
 
 const schema = z.object({
   amount: z.coerce.number().positive(),
@@ -18,6 +19,7 @@ const schema = z.object({
   obligationId: z.coerce.number().int().positive().optional().nullable(),
   contactId: z.coerce.number().int().positive().optional().nullable(),
   kind: z.enum(["income", "expense"]).default("income"),
+  ...receiptNameFields, // קבלה על שם אחר
 });
 
 function pick(obj: unknown, ...keys: string[]): string | undefined {
@@ -75,9 +77,14 @@ export const POST = handler(async (req) => {
     cvv: input.cvv,
     numPayments: input.numPayments,
     comment: input.comment,
-    tz: input.tz ?? contact?.tz ?? undefined,
-    firstName: contact?.firstName ?? undefined,
-    lastName: contact?.lastName ?? undefined,
+    ...applyReceiptName(
+      {
+        tz: input.tz ?? contact?.tz ?? undefined,
+        firstName: contact?.firstName ?? undefined,
+        lastName: contact?.lastName ?? undefined,
+      },
+      input,
+    ),
     phone: contact?.phone ?? undefined,
     phone2: contact?.phone2 ?? undefined,
     mail: contact?.email ?? undefined,
@@ -119,6 +126,7 @@ export const POST = handler(async (req) => {
       cardExpiry: input.cardExpiry,
       authNum,
       comment: input.comment,
+      payerName: input.receiptName?.trim() || undefined,
       kind,
     },
   });

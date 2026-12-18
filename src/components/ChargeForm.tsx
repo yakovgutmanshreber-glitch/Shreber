@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { api } from "@/lib/client";
 import { CURRENCY } from "@/lib/constants";
+import { ReceiptNameFields, EMPTY_RECEIPT, receiptBody, type ReceiptNameValue } from "@/components/ReceiptNameFields";
 
 interface ObligationOption {
   id: number;
@@ -41,6 +42,7 @@ export function ChargeForm({
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ mock: boolean; id: number } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [receipt, setReceipt] = useState<ReceiptNameValue>(EMPTY_RECEIPT);
 
   function set(k: string, v: unknown) {
     setForm((f) => ({ ...f, [k]: v }));
@@ -60,6 +62,7 @@ export function ChargeForm({
         obligationId: form.obligationId ? Number(form.obligationId) : null,
         contactId: fixedContactId ?? null,
         kind: fixedKind ?? form.kind,
+        ...receiptBody(receipt),
         ...(method === "token"
           ? { token: form.token }
           : { cardNumber: form.cardNumber, cardExpiry: form.cardExpiry, cvv: form.cvv }),
@@ -187,6 +190,8 @@ export function ChargeForm({
           </div>
         )}
       </div>
+
+      <ReceiptNameFields value={receipt} onChange={setReceipt} />
 
       <div>
         <label className="label">הערה</label>

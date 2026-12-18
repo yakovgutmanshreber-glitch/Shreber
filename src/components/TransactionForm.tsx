@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { PAYMENT_METHOD, CURRENCY, OBLIGATION_KIND } from "@/lib/constants";
 import type { SavedCard } from "@/components/ObligationForm";
+import { ReceiptNameFields, EMPTY_RECEIPT, receiptBody, type ReceiptNameValue } from "@/components/ReceiptNameFields";
 
 interface ObligationOption {
   id: number;
@@ -73,6 +74,7 @@ export function TransactionForm({
     contactCards.find((c) => c.isDefault)?.id ?? contactCards[0]?.id ?? "",
   );
   const [card, setCard] = useState({ cardNumber: "", cardExpiry: "", cvv: "", cardHolder: "", cardBrand: "", saveCard: true });
+  const [receipt, setReceipt] = useState<ReceiptNameValue>(EMPTY_RECEIPT);
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   // "שייך ללקוח" — link a standalone entry to a customer (contact). Searchable picker.
   const [contacts, setContacts] = useState<ContactOption[]>([]);
@@ -157,6 +159,7 @@ export function TransactionForm({
           method: "POST",
           body: {
             amount: form.amount,
+            ...receiptBody(receipt),
             ...(cardMode === "existing"
               ? { cardId: selectedCardId }
               : {
@@ -473,6 +476,8 @@ export function TransactionForm({
           )}
         </div>
       )}
+
+      {chargesViaKesher && <ReceiptNameFields value={receipt} onChange={setReceipt} />}
 
       <div>
         <label className="label">הערה</label>

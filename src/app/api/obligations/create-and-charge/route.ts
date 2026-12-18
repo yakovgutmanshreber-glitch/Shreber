@@ -4,6 +4,7 @@ import { obligationSchema } from "@/lib/schemas";
 import { kesher } from "@/lib/kesher/client";
 import { convertToIls } from "@/lib/currency";
 import { z } from "zod";
+import { applyReceiptName, receiptNameFields } from "@/lib/receipt-name";
 
 // Extra payment fields (a saved card id OR raw card details to tokenize once).
 const chargeSchema = obligationSchema.extend({
@@ -15,6 +16,7 @@ const chargeSchema = obligationSchema.extend({
   cardHolder: z.string().trim().optional(),
   cardBrand: z.string().trim().optional(),
   saveCard: z.boolean().optional().default(true),
+  ...receiptNameFields, // קבלה על שם אחר
 });
 
 function pick(obj: unknown, ...keys: string[]): string | undefined {
@@ -64,7 +66,7 @@ export const POST = handler(async (req) => {
   today.setHours(0, 0, 0, 0);
   const startAt = input.startDate ? new Date(input.startDate) : null;
   const isFuture = Boolean(startAt && !Number.isNaN(startAt.getTime()) && startAt.getTime() > today.getTime());
-  const { useCardId, cardNumber, cardExpiry, cvv, cardHolder, cardBrand, saveCard, ...oblData } = input;
+  const { useCardId, cardNumber, cardExpiry, cvv, cardHolder, cardBrand, saveCard, receiptName: _rn, receiptTz: _rt, ...oblData } = input;
 
   // Customer details so the transaction isn't anonymous in Kesher.
   const contact = input.contactId
@@ -95,9 +97,14 @@ export const POST = handler(async (req) => {
       // Always send the date so Kesher schedules the charge for it (future = held).
       startDate: input.startDate,
       comment: input.comment ?? undefined,
-      tz: contact?.tz ?? undefined,
-      firstName: contact?.firstName ?? cardHolder,
-      lastName: contact?.lastName ?? undefined,
+      ...applyReceiptName(
+        {
+          tz: contact?.tz ?? undefined,
+          firstName: contact?.firstName ?? cardHolder,
+          lastName: contact?.lastName ?? undefined,
+        },
+        input,
+      ),
       phone: contact?.phone ?? undefined,
       phone2: contact?.phone2 ?? undefined,
       mail: contact?.email ?? undefined,
@@ -202,6 +209,7 @@ export const POST = handler(async (req) => {
           amountIls: txFx.amountIls,
           // Future charge: date the record to the scheduled charge date. Else: now.
           transactionDate: futureScheduled && startAt ? startAt : new Date(),
+          payerName: input.receiptName?.trim() || undefined,
           transactionType: "debit",
           chargeOptionType: "credit",
           // Approved => Kesher's "settled" status (4 = עבר בהצלחה). Future-scheduled =>

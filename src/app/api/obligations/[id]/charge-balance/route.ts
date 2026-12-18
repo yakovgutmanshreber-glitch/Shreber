@@ -3,6 +3,7 @@ import { handler, serialize, ApiError } from "@/lib/api";
 import { kesher, looksLikeCardNumber } from "@/lib/kesher/client";
 import { convertToIls } from "@/lib/currency";
 import { z } from "zod";
+import { applyReceiptName, receiptNameFields } from "@/lib/receipt-name";
 
 const schema = z.object({
   cardId: z.coerce.number().int().positive().optional(),
@@ -14,6 +15,7 @@ const schema = z.object({
   cardHolder: z.string().trim().optional(),
   cardBrand: z.string().trim().optional(),
   saveCard: z.boolean().optional().default(true),
+  ...receiptNameFields, // קבלה על שם אחר
 });
 
 function pick(obj: unknown, ...keys: string[]): string | undefined {
@@ -83,9 +85,14 @@ export const POST = handler(
         cardExpiry: newCard ? input.cardExpiry : savedExpiry,
         cvv: newCard ? input.cvv : undefined,
         comment: `חיוב להתחייבות ${oblId}`,
-        tz: c?.tz ?? undefined,
-        firstName: c?.firstName ?? input.cardHolder,
-        lastName: c?.lastName ?? undefined,
+        ...applyReceiptName(
+          {
+            tz: c?.tz ?? undefined,
+            firstName: c?.firstName ?? input.cardHolder,
+            lastName: c?.lastName ?? undefined,
+          },
+          input,
+        ),
         phone: c?.phone ?? undefined,
         mail: c?.email ?? undefined,
         address: c?.address ?? undefined,
@@ -143,6 +150,7 @@ export const POST = handler(
         cardLast4: newCard ? newLast4 : savedLast4,
         cardExpiry: newCard ? input.cardExpiry : savedExpiry,
         authNum,
+        payerName: input.receiptName?.trim() || undefined,
         kind: obligation.kind,
       },
     });

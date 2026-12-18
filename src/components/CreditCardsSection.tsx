@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { api } from "@/lib/client";
 import { Modal, ConfirmButton } from "@/components/ui";
+import { ReceiptNameFields, EMPTY_RECEIPT, receiptBody, type ReceiptNameValue } from "@/components/ReceiptNameFields";
 
 export interface CreditCard {
   id: number;
@@ -143,6 +144,7 @@ function ChargeCardForm({
 }) {
   const [amount, setAmount] = useState(0);
   const [comment, setComment] = useState("");
+  const [receipt, setReceipt] = useState<ReceiptNameValue>(EMPTY_RECEIPT);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ mock: boolean; id: number } | null>(null);
@@ -154,7 +156,7 @@ function ChargeCardForm({
     try {
       const res = await api<{ mock: boolean; transaction: { id: number } }>("/api/kesher/charge", {
         method: "POST",
-        body: { cardId: card.id, contactId, amount, comment: comment || undefined, kind: "income" },
+        body: { cardId: card.id, contactId, amount, comment: comment || undefined, kind: "income", ...receiptBody(receipt) },
       });
       setResult({ mock: res.mock, id: res.transaction.id });
     } catch (err) {
@@ -200,6 +202,7 @@ function ChargeCardForm({
           autoFocus
         />
       </div>
+      <ReceiptNameFields value={receipt} onChange={setReceipt} />
       <div>
         <label className="label">הערה</label>
         <textarea className="input" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} />
