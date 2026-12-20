@@ -1,7 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { handler, serialize, ApiError } from "@/lib/api";
 import { specialDonationSchema } from "@/lib/schemas";
-import { createLinkedObligation } from "@/lib/donation-obligation";
 
 // The mainCategory that groups issues (גליונות). Accept both spellings.
 const GILYON_NAMES = ["גיליון", "גליון"];
@@ -77,26 +76,20 @@ export const POST = handler(async (req) => {
   if (!cat || !GILYON_NAMES.includes(cat.mainCategory)) {
     throw new ApiError("יש לבחור גיליון תקין (קטגוריה שהקטגוריה הראשית שלה 'גיליון')", 400);
   }
-  // Create the donation AND its obligation together, so it appears under the
-  // contact's card regardless of the נכנס-לגיליון / התחייב-לשלם ticks.
-  const row = await prisma.$transaction(async (tx) => {
-    const created = await tx.specialDonation.create({
-      data: {
-        contactId: data.contactId,
-        categoryId: data.categoryId,
-        occasion: data.occasion,
-        amount: data.amount,
-        currency: data.currency,
-        donationType: data.donationType,
-        entryDate: data.entryDate ?? new Date(),
-        note: data.note,
-      },
-    });
-    await createLinkedObligation(tx, created);
-    return tx.specialDonation.findUniqueOrThrow({
-      where: { id: created.id },
-      include: { contact: true, category: true },
-    });
+  // NOT a התחייבות: the donation is shown on the contact's card as a תרומה מיוחדת;
+  // an obligation is only created when "התחייב לשלם" is ticked.
+  const row = await prisma.specialDonation.create({
+    data: {
+      contactId: data.contactId,
+      categoryId: data.categoryId,
+      occasion: data.occasion,
+      amount: data.amount,
+      currency: data.currency,
+      donationType: data.donationType,
+      entryDate: data.entryDate ?? new Date(),
+      note: data.note,
+    },
+    include: { contact: true, category: true },
   });
   return serialize(row);
 });

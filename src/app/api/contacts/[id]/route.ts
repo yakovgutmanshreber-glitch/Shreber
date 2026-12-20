@@ -21,6 +21,7 @@ export const GET = handler(async (_req, ctx) => {
         orderBy: { transactionDate: "desc" },
       },
       creditCards: { orderBy: [{ isDefault: "desc" }, { createdAt: "desc" }] },
+      specialDonations: { include: { category: true }, orderBy: { entryDate: "desc" } },
     },
   });
   if (!contact) throw new ApiError("איש קשר לא נמצא", 404);
