@@ -159,6 +159,7 @@ export function TransactionForm({
           method: "POST",
           body: {
             amount: form.amount,
+            startDate: form.transactionDate || undefined, // future date = held in Kesher until then
             ...receiptBody(receipt),
             ...(cardMode === "existing"
               ? { cardId: selectedCardId }

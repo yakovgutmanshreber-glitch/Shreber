@@ -15,6 +15,9 @@ const schema = z.object({
   cardHolder: z.string().trim().optional(),
   cardBrand: z.string().trim().optional(),
   saveCard: z.boolean().optional().default(true),
+  // Optional charge date (YYYY-MM-DD). A FUTURE date makes Kesher hold the charge and
+  // execute it on that day (same as Kesher's own "תאריך חיוב"); empty/today = charge now.
+  startDate: z.string().trim().optional(),
   ...receiptNameFields, // קבלה על שם אחר
 });
 
@@ -71,6 +74,13 @@ export const POST = handler(
       throw new ApiError("יש לבחור כרטיס שמור או להזין כרטיס חדש", 400);
     }
 
+    // Future-dated charge → Kesher holds it; nothing is charged now.
+    const todayIL = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" });
+    const futureDate =
+      input.startDate && /^\d{4}-\d{2}-\d{2}$/.test(input.startDate) && input.startDate > todayIL
+        ? input.startDate
+        : undefined;
+
     const c = obligation.contact;
     const uniqNum = `B${Date.now()}${Math.floor(Math.random() * 100)}`.slice(0, 19);
     let res;
@@ -84,6 +94,7 @@ export const POST = handler(
         cardNumber: newCard ? input.cardNumber : undefined,
         cardExpiry: newCard ? input.cardExpiry : savedExpiry,
         cvv: newCard ? input.cvv : undefined,
+        startDate: futureDate, // only sent for a future date; otherwise charge now
         comment: `חיוב להתחייבות ${oblId}`,
         ...applyReceiptName(
           {
@@ -108,7 +119,10 @@ export const POST = handler(
     const numTransaction = pick(d, "NumTransaction") ?? (res.mock ? uniqNum : undefined);
     const authNum = pick(d, "AuthNum", "OKNum", "AuthCode");
     const returnedToken = pick(d, "Token");
-    const declined = !res.mock && (!authNum || /סירוב|נדח|declin|fail/i.test(res.message ?? ""));
+    const explicitDecline = /סירוב|נדח|declin|fail/i.test(res.message ?? "");
+    // A scheduled (future) charge legitimately comes back with no authorization number.
+    const scheduled = Boolean(futureDate) && !explicitDecline;
+    const declined = !res.mock && !scheduled && (!authNum || explicitDecline);
     if (declined) {
       throw new ApiError(res.message ? `החיוב נדחה: ${res.message}` : "החיוב נדחה", 402);
     }
@@ -142,11 +156,12 @@ export const POST = handler(
         currency: obligation.currency,
         exchangeRate: txFx.exchangeRate,
         amountIls: txFx.amountIls,
-        transactionDate: new Date(),
+        transactionDate: scheduled && futureDate ? new Date(futureDate) : new Date(),
         transactionType: "debit",
         chargeOptionType: "credit",
-        statusCode: 4,
-        statusText: res.mock ? "MOCK" : "עבר בהצלחה",
+        // Scheduled: no settled code yet (shown as "מתוזמן לחיוב") and not counted as paid.
+        statusCode: scheduled ? null : 4,
+        statusText: scheduled ? "מתוזמן לחיוב" : res.mock ? "MOCK" : "עבר בהצלחה",
         cardLast4: newCard ? newLast4 : savedLast4,
         cardExpiry: newCard ? input.cardExpiry : savedExpiry,
         authNum,
@@ -155,7 +170,13 @@ export const POST = handler(
       },
     });
 
-    return serialize({ ok: true, transaction, chargedAmount: chargeAmount, balanceAfter: balance - chargeAmount });
+    return serialize({
+      ok: true,
+      transaction,
+      scheduled,
+      chargedAmount: chargeAmount,
+      balanceAfter: scheduled ? balance : balance - chargeAmount,
+    });
   },
   { admin: false },
 );
