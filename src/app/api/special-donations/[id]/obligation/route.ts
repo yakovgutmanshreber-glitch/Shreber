@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { handler, serialize, ApiError } from "@/lib/api";
-import { convertToIls } from "@/lib/currency";
+import { createLinkedObligation } from "@/lib/donation-obligation";
 
 async function getId(ctx: { params: Promise<Record<string, string>> }) {
   const { id } = await ctx.params;
@@ -18,25 +18,7 @@ export const POST = handler(async (_req, ctx) => {
     const existing = await prisma.obligation.findUnique({ where: { id: d.obligationId } });
     if (existing) return serialize({ ok: true, obligationId: existing.id, obligation: existing });
   }
-  const { exchangeRate, amountIls } = await convertToIls(Number(d.amount), d.currency);
-  const obligation = await prisma.obligation.create({
-    data: {
-      kind: "income",
-      contactId: d.contactId,
-      categoryId: d.categoryId, // the גליון
-      chargeType: "onetime",
-      recurringAmount: d.amount,
-      currency: d.currency,
-      exchangeRate,
-      amountIls,
-      numPayments: 1,
-      startDate: d.entryDate ?? new Date(),
-      status: "active",
-      paymentMethod: "cash",
-      comment: `מתרומה מיוחדת${d.occasion ? " — לרגל " + d.occasion : ""}`,
-    },
-  });
-  await prisma.specialDonation.update({ where: { id }, data: { obligationId: obligation.id } });
+  const obligation = await prisma.$transaction((tx) => createLinkedObligation(tx, d));
   return serialize({ ok: true, obligationId: obligation.id, obligation });
 });
 

@@ -145,7 +145,18 @@ export default function SpecialDonationsPage() {
 
   // Which records to print: any combination of the three groups (a row is printed if
   // it matches ANY ticked group).
-  const [printFor, setPrintFor] = useState<{ name: string; rows: Row[] } | null>(null);
+  // The options open as a dropdown under the print button (fixed at its position).
+  const [printFor, setPrintFor] = useState<{ name: string; rows: Row[]; top: number; left: number } | null>(null);
+  useEffect(() => {
+    if (!printFor) return;
+    const close = () => setPrintFor(null);
+    window.addEventListener("scroll", close, { passive: true });
+    window.addEventListener("resize", close);
+    return () => {
+      window.removeEventListener("scroll", close);
+      window.removeEventListener("resize", close);
+    };
+  }, [printFor]);
   const [printOpts, setPrintOpts] = useState({ entered: true, notEntered: false, noObligation: false });
   const printMatches = (rows: Row[]) =>
     rows.filter(
@@ -326,7 +337,13 @@ export default function SpecialDonationsPage() {
                   <span className="text-sm text-gray-500">
                     סך הכל: <b className="text-gray-700">{g.total}</b>
                   </span>
-                  <button className="btn-secondary !py-1.5 text-xs" onClick={() => setPrintFor(g)}>
+                  <button
+                    className="btn-secondary !py-1.5 text-xs"
+                    onClick={(e) => {
+                      const r = e.currentTarget.getBoundingClientRect();
+                      setPrintFor(printFor?.name === g.name ? null : { ...g, top: r.bottom + 6, left: r.left });
+                    }}
+                  >
                     🖨 הדפס משתתפים
                   </button>
                 </div>
@@ -439,10 +456,14 @@ export default function SpecialDonationsPage() {
         />
       </Modal>
 
-      <Modal open={printFor !== null} onClose={() => setPrintFor(null)} title={`הדפסה — ${printFor?.name ?? ""}`}>
-        {printFor && (
-          <div className="space-y-4">
-            <p className="text-sm text-gray-600">בחר מי יודפס (אפשר לסמן כמה):</p>
+      {printFor && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setPrintFor(null)} />
+          <div
+            className="fixed z-50 w-72 rounded-xl border border-gray-200 bg-white p-4 shadow-xl"
+            style={{ top: printFor.top, left: Math.max(8, Math.min(printFor.left, window.innerWidth - 296)) }}
+          >
+            <p className="mb-2 text-sm font-semibold text-gray-700">הדפסה — {printFor.name}</p>
             <div className="space-y-2">
               {(
                 [
@@ -461,27 +482,22 @@ export default function SpecialDonationsPage() {
                 </label>
               ))}
             </div>
-            <p className="text-sm text-gray-500">
-              יודפסו <b>{printMatches(printFor.rows).length}</b> מתוך {printFor.rows.length} רשומות.
+            <p className="mt-3 text-xs text-gray-500">
+              יודפסו <b>{printMatches(printFor.rows).length}</b> מתוך {printFor.rows.length} רשומות
             </p>
-            <div className="flex justify-end gap-2">
-              <button className="btn-secondary" onClick={() => setPrintFor(null)}>
-                ביטול
-              </button>
-              <button
-                className="btn-primary"
-                disabled={printMatches(printFor.rows).length === 0}
-                onClick={() => {
-                  printGilyon(printFor);
-                  setPrintFor(null);
-                }}
-              >
-                🖨 הדפס
-              </button>
-            </div>
+            <button
+              className="btn-primary mt-3 w-full"
+              disabled={printMatches(printFor.rows).length === 0}
+              onClick={() => {
+                printGilyon(printFor);
+                setPrintFor(null);
+              }}
+            >
+              🖨 הדפס
+            </button>
           </div>
-        )}
-      </Modal>
+        </>
+      )}
 
       <Modal open={manageOpen} onClose={() => setManageOpen(false)} title="ניהול רשימות" wide>
         <div className="grid gap-6 sm:grid-cols-2">

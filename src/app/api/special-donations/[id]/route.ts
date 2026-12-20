@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { handler, serialize, ApiError } from "@/lib/api";
 import { specialDonationSchema } from "@/lib/schemas";
 import { deleteObligationCascade } from "@/lib/obligation-delete";
+import { syncObligationFromDonation } from "@/lib/donation-obligation";
 
 async function getId(ctx: { params: Promise<Record<string, string>> }) {
   const { id } = await ctx.params;
@@ -14,10 +15,15 @@ export const PATCH = handler(async (req, ctx) => {
   const id = await getId(ctx);
   const body = await req.json();
   const data = specialDonationSchema.partial().parse(body);
-  const row = await prisma.specialDonation.update({
-    where: { id },
-    data,
-    include: { contact: true },
+  const row = await prisma.$transaction(async (tx) => {
+    const updated = await tx.specialDonation.update({
+      where: { id },
+      data,
+      include: { contact: true },
+    });
+    // Keep the contact's side (the linked obligation) in step with the edit.
+    await syncObligationFromDonation(tx, updated);
+    return updated;
   });
   return serialize(row);
 });
