@@ -5,6 +5,7 @@ import { api } from "@/lib/client";
 import { PAYMENT_METHOD, CURRENCY, OBLIGATION_KIND } from "@/lib/constants";
 import type { SavedCard } from "@/components/ObligationForm";
 import { ReceiptNameFields, EMPTY_RECEIPT, receiptBody, type ReceiptNameValue } from "@/components/ReceiptNameFields";
+import { AmountInput } from "@/components/AmountInput";
 
 interface ObligationOption {
   id: number;
@@ -347,12 +348,10 @@ export function TransactionForm({
         )}
         <div>
           <label className="label">סכום</label>
-          <input
-            type="number"
-            step="0.01"
+          <AmountInput
             className="input"
             value={form.amount}
-            onChange={(e) => set("amount", Number(e.target.value))}
+            onChange={(n) => set("amount", n)}
             required
           />
         </div>

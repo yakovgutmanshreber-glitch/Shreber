@@ -6,6 +6,7 @@ import { api } from "@/lib/client";
 import { formatCurrency, currencyIso } from "@/lib/format";
 import { OBLIGATION_STATUS, PAYMENT_METHOD, OBLIGATION_KIND, CURRENCY } from "@/lib/constants";
 import { ReceiptNameFields, EMPTY_RECEIPT, receiptBody, type ReceiptNameValue } from "@/components/ReceiptNameFields";
+import { AmountInput } from "@/components/AmountInput";
 
 interface Category {
   id: number;
@@ -667,13 +668,11 @@ export function ObligationForm({
             <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-base font-bold text-slate-400">
               {curSymbol}
             </span>
-            <input
-              type="number"
-              step="0.01"
+            <AmountInput
               className="input !pl-8 text-base font-semibold disabled:bg-gray-50 disabled:text-gray-500"
               value={form.recurringAmount ?? 0}
               disabled={lockC("recurringAmount").disabled}
-              onChange={(e) => set("recurringAmount", Number(e.target.value))}
+              onChange={(n) => set("recurringAmount", n)}
             />
           </div>
           {lockC("recurringAmount").note && (

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { api } from "@/lib/client";
 import { Modal, ConfirmButton } from "@/components/ui";
 import { ReceiptNameFields, EMPTY_RECEIPT, receiptBody, type ReceiptNameValue } from "@/components/ReceiptNameFields";
+import { AmountInput } from "@/components/AmountInput";
 
 export interface CreditCard {
   id: number;
@@ -192,12 +193,10 @@ function ChargeCardForm({
       </p>
       <div>
         <label className="label">סכום (₪)</label>
-        <input
-          type="number"
-          step="0.01"
+        <AmountInput
           className="input"
           value={amount}
-          onChange={(e) => setAmount(Number(e.target.value))}
+          onChange={setAmount}
           required
           autoFocus
         />

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { api } from "@/lib/client";
 import { CURRENCY } from "@/lib/constants";
 import { ReceiptNameFields, EMPTY_RECEIPT, receiptBody, type ReceiptNameValue } from "@/components/ReceiptNameFields";
+import { AmountInput } from "@/components/AmountInput";
 
 interface ObligationOption {
   id: number;
@@ -120,12 +121,10 @@ export function ChargeForm({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
           <label className="label">סכום</label>
-          <input
-            type="number"
-            step="0.01"
+          <AmountInput
             className="input"
             value={form.amount}
-            onChange={(e) => set("amount", Number(e.target.value))}
+            onChange={(n) => set("amount", n)}
             required
           />
         </div>

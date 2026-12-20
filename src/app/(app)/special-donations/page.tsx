@@ -8,6 +8,7 @@ import { formatCurrency, formatDate } from "@/lib/format";
 import { CURRENCY } from "@/lib/constants";
 import { Modal, EmptyState, ConfirmButton } from "@/components/ui";
 import { ListManager } from "@/components/ListManager";
+import { AmountInput } from "@/components/AmountInput";
 
 interface ListOption {
   id: number;
@@ -602,12 +603,10 @@ function DonationForm({
         </div>
         <div>
           <label className="label">סכום</label>
-          <input
-            type="number"
-            step="0.01"
+          <AmountInput
             className="input"
             value={form.amount}
-            onChange={(e) => set("amount", Number(e.target.value))}
+            onChange={(n) => set("amount", n)}
           />
         </div>
         <div>

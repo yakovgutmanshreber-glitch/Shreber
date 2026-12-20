@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from "react";
 import { api, peek } from "@/lib/client";
 import { formatCurrency } from "@/lib/format";
 import { Modal, PageHeader, EmptyState, ConfirmButton } from "@/components/ui";
+import { AmountInput } from "@/components/AmountInput";
 
 interface Category {
   id: number;
@@ -207,12 +208,10 @@ function CategoryForm({
       </div>
       <div>
         <label className="label">מחיר ברירת מחדל (₪)</label>
-        <input
-          type="number"
-          step="0.01"
+        <AmountInput
           className="input"
           value={form.defaultPrice}
-          onChange={(e) => setForm((f) => ({ ...f, defaultPrice: Number(e.target.value) }))}
+          onChange={(n) => setForm((f) => ({ ...f, defaultPrice: n }))}
         />
       </div>
       <div>
