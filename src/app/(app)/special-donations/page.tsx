@@ -143,12 +143,24 @@ export default function SpecialDonationsPage() {
     }
   }
 
-  // Print the participants of a gilyon (those marked "נכנס לגיליון").
+  // Which records to print: any combination of the three groups (a row is printed if
+  // it matches ANY ticked group).
+  const [printFor, setPrintFor] = useState<{ name: string; rows: Row[] } | null>(null);
+  const [printOpts, setPrintOpts] = useState({ entered: true, notEntered: false, noObligation: false });
+  const printMatches = (rows: Row[]) =>
+    rows.filter(
+      (r) =>
+        (printOpts.entered && r.inGilyon) ||
+        (printOpts.notEntered && !r.inGilyon) ||
+        (printOpts.noObligation && r.obligationId == null),
+    );
+
+  // Print the chosen participants of a gilyon.
   function printGilyon(g: { name: string; rows: Row[] }) {
     const esc = (s: string) =>
       String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c] as string));
-    const parts = g.rows.filter((r) => r.inGilyon);
-    if (parts.length === 0) return alert("אין משתתפים שנכנסו לגיליון זה.");
+    const parts = printMatches(g.rows);
+    if (parts.length === 0) return alert("אין רשומות שמתאימות לבחירה.");
     const total = sumLabel(parts);
     const body = parts
       .map(
@@ -174,7 +186,7 @@ export default function SpecialDonationsPage() {
         @media print{body{padding:0;}}
       </style></head><body>
       <h1>גיליון: ${esc(g.name)}</h1>
-      <p class="sub">${parts.length} משתתפים · סה"כ ${total}</p>
+      <p class="sub">${parts.length} רשומות · סה"כ ${total}</p>
       <table>
         <thead><tr><th>שם</th><th>לרגל</th><th>סוג</th><th>סכום</th></tr></thead>
         <tbody>${body}</tbody>
@@ -314,7 +326,7 @@ export default function SpecialDonationsPage() {
                   <span className="text-sm text-gray-500">
                     סך הכל: <b className="text-gray-700">{g.total}</b>
                   </span>
-                  <button className="btn-secondary !py-1.5 text-xs" onClick={() => printGilyon(g)}>
+                  <button className="btn-secondary !py-1.5 text-xs" onClick={() => setPrintFor(g)}>
                     🖨 הדפס משתתפים
                   </button>
                 </div>
@@ -425,6 +437,50 @@ export default function SpecialDonationsPage() {
           }}
           onCancel={() => setOpen(false)}
         />
+      </Modal>
+
+      <Modal open={printFor !== null} onClose={() => setPrintFor(null)} title={`הדפסה — ${printFor?.name ?? ""}`}>
+        {printFor && (
+          <div className="space-y-4">
+            <p className="text-sm text-gray-600">בחר מי יודפס (אפשר לסמן כמה):</p>
+            <div className="space-y-2">
+              {(
+                [
+                  ["entered", "נכנסו לגיליון"],
+                  ["notEntered", "לא נכנסו לגיליון"],
+                  ["noObligation", "לא נוצרה להם התחייבות"],
+                ] as const
+              ).map(([k, label]) => (
+                <label key={k} className="flex cursor-pointer items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={printOpts[k]}
+                    onChange={(e) => setPrintOpts((o) => ({ ...o, [k]: e.target.checked }))}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+            <p className="text-sm text-gray-500">
+              יודפסו <b>{printMatches(printFor.rows).length}</b> מתוך {printFor.rows.length} רשומות.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button className="btn-secondary" onClick={() => setPrintFor(null)}>
+                ביטול
+              </button>
+              <button
+                className="btn-primary"
+                disabled={printMatches(printFor.rows).length === 0}
+                onClick={() => {
+                  printGilyon(printFor);
+                  setPrintFor(null);
+                }}
+              >
+                🖨 הדפס
+              </button>
+            </div>
+          </div>
+        )}
       </Modal>
 
       <Modal open={manageOpen} onClose={() => setManageOpen(false)} title="ניהול רשימות" wide>
