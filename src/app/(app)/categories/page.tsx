@@ -159,6 +159,63 @@ export default function CategoriesPage() {
   );
 }
 
+// Text field with a dropdown of the existing main categories. Opens on hover or
+// focus; typing a new name is enough to create a new main category.
+function MainCategoryField({
+  value,
+  onChange,
+  options,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  options: string[];
+}) {
+  const [open, setOpen] = useState(false);
+  const q = value.trim();
+  const hits = options.filter((o) => o.includes(q));
+  const isNew = q !== "" && !options.includes(q);
+  return (
+    <div className="relative" onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
+      <input
+        className="input"
+        autoComplete="off"
+        value={value}
+        onFocus={() => setOpen(true)}
+        onChange={(e) => {
+          onChange(e.target.value);
+          setOpen(true);
+        }}
+        required
+      />
+      {open && (hits.length > 0 || isNew) && (
+        <div className="absolute z-20 w-full rounded-lg border border-gray-200 bg-white shadow-xl">
+          <div className="max-h-52 overflow-y-auto overscroll-contain">
+            {hits.map((o) => (
+              <button
+                key={o}
+                type="button"
+                className={`block w-full px-3 py-2 text-right text-sm hover:bg-gray-50 ${o === value ? "bg-brand-50 font-semibold" : ""}`}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  onChange(o);
+                  setOpen(false);
+                }}
+              >
+                {o}
+              </button>
+            ))}
+          </div>
+          {isNew && (
+            <p className="border-t border-gray-100 px-3 py-2 text-xs text-emerald-700">
+              ✚ ייווצר חדש: &quot;{q}&quot;
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function CategoryForm({
   category,
   onSaved,
@@ -206,20 +263,12 @@ function CategoryForm({
     <form onSubmit={submit} className="space-y-4">
       <div>
         <label className="label">קטגוריה ראשית *</label>
-        <input
-          className="input"
-          list="main-categories"
-          autoComplete="off"
+        <MainCategoryField
           value={form.mainCategory}
-          onChange={(e) => setForm((f) => ({ ...f, mainCategory: e.target.value }))}
-          required
+          onChange={(v) => setForm((f) => ({ ...f, mainCategory: v }))}
+          options={[...new Set((peek<Category[]>("/api/categories") ?? []).map((c) => (c.mainCategory === "גליון" ? "גיליון" : c.mainCategory)))]}
         />
-        <datalist id="main-categories">
-          {[...new Set((peek<Category[]>("/api/categories") ?? []).map((c) => c.mainCategory))].map((m) => (
-            <option key={m} value={m} />
-          ))}
-        </datalist>
-        <p className="mt-1 text-xs text-gray-400">בחר מהרשימה כדי להוסיף לקטגוריה ראשית קיימת. שם חדש יוצר קטגוריה ראשית חדשה.</p>
+        <p className="mt-1 text-xs text-gray-400">בחר מהרשימה, או הקלד שם חדש כדי ליצור קטגוריה ראשית חדשה.</p>
       </div>
       <div>
         <label className="label">קטגוריה *</label>
