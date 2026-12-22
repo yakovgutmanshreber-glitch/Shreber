@@ -129,7 +129,7 @@ export function ObligationForm({
   const [askKesher, setAskKesher] = useState(false);
   // Non-credit obligations: optionally record the received payment (transaction)
   // on the same form. (Credit goes through Kesher, which reports transactions.)
-  const [recordTx, setRecordTx] = useState(true);
+  const [recordTx, setRecordTx] = useState(false);
   const [txAmount, setTxAmount] = useState("");
   const [txDate, setTxDate] = useState(new Date().toISOString().slice(0, 10));
 
