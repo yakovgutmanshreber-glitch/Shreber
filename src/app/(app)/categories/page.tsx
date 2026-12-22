@@ -240,16 +240,22 @@ function CategoryForm({
     }));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // גיליון: an extra "פרשת" field, pre-filled with the word, appended to the name.
+  const isGilyon = form.mainCategory === "גיליון" || form.mainCategory === "גליון";
+  const [parsha, setParsha] = useState("פרשת ");
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setSaving(true);
     try {
+      const p = parsha.trim();
+      const extra = isGilyon && p !== "" && p !== "פרשת" && !form.category.includes(p) ? ` ${p}` : "";
+      const body = { ...form, category: `${form.category.trim()}${extra}` };
       if (category) {
-        await api(`/api/categories/${category.id}`, { method: "PATCH", body: form });
+        await api(`/api/categories/${category.id}`, { method: "PATCH", body });
       } else {
-        await api("/api/categories", { method: "POST", body: form });
+        await api("/api/categories", { method: "POST", body });
       }
       onSaved();
     } catch (err) {
@@ -279,6 +285,30 @@ function CategoryForm({
           required
         />
       </div>
+      {isGilyon && (
+        <div>
+          <label className="label">פרשת</label>
+          <div className="relative">
+            <input
+              className="input pl-9"
+              value={parsha}
+              onChange={(e) => setParsha(e.target.value)}
+              placeholder="פרשת …"
+            />
+            {parsha !== "" && (
+              <button
+                type="button"
+                title="מחיקה"
+                className="absolute left-2 top-1/2 -translate-y-1/2 rounded px-1.5 text-gray-400 hover:text-red-600"
+                onClick={() => setParsha("")}
+              >
+                ✕
+              </button>
+            )}
+          </div>
+          <p className="mt-1 text-xs text-gray-400">יתווסף לשם הגיליון. אפשר למחוק או להשאיר ריק.</p>
+        </div>
+      )}
       <div>
         <label className="label">מחיר ברירת מחדל (₪)</label>
         <AmountInput
