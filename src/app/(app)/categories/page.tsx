@@ -159,8 +159,7 @@ export default function CategoriesPage() {
   );
 }
 
-// Text field with a dropdown of the existing main categories. Opens on hover or
-// focus; typing a new name is enough to create a new main category.
+// Text field with a dropdown of the existing main categories. Opens on click; typing a new name is enough to create a new main category.
 function MainCategoryField({
   value,
   onChange,
@@ -175,12 +174,13 @@ function MainCategoryField({
   const hits = options.filter((o) => o.includes(q));
   const isNew = q !== "" && !options.includes(q);
   return (
-    <div className="relative" onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
+    <div className="relative">
       <input
         className="input"
         autoComplete="off"
         value={value}
-        onFocus={() => setOpen(true)}
+        onClick={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
         onChange={(e) => {
           onChange(e.target.value);
           setOpen(true);
