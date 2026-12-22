@@ -258,18 +258,11 @@ export default function SpecialDonationsPage() {
         </div>
         <div className="flex items-center gap-2">
           {groups.length > 0 && (
-            <select
-              className="input max-w-[16rem]"
+            <CategoryPicker
               value={filterGilyon}
-              onChange={(e) => setFilterGilyon(e.target.value)}
-            >
-              <option value="">כל הגליונות</option>
-              {groups.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.name}
-                </option>
-              ))}
-            </select>
+              onChange={setFilterGilyon}
+              items={groups.map((g) => ({ id: String(g.id), name: g.name }))}
+            />
           )}
           <button className="btn-secondary whitespace-nowrap" onClick={() => setManageOpen(true)}>
             ⚙ ניהול רשימות
@@ -564,6 +557,71 @@ export default function SpecialDonationsPage() {
           />
         </div>
       </Modal>
+    </div>
+  );
+}
+
+// Searchable, scrollable replacement for the native select.
+function CategoryPicker({
+  value,
+  onChange,
+  items,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  items: { id: string; name: string }[];
+}) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const current = items.find((i) => i.id === value)?.name ?? "כל הגליונות";
+  const hits = items.filter((i) => i.name.includes(q.trim()));
+  const pick = (v: string) => {
+    onChange(v);
+    setOpen(false);
+    setQ("");
+  };
+  return (
+    <div className="relative">
+      <button type="button" className="input flex max-w-[16rem] items-center justify-between gap-2 text-right" onClick={() => setOpen((o) => !o)}>
+        <span className="truncate">{current}</span>
+        <span className="text-xs text-gray-400">▾</span>
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+          <div className="absolute right-0 z-50 mt-1 w-64 rounded-lg border border-gray-200 bg-white p-2 shadow-xl">
+            <input
+              autoFocus
+              className="input mb-2"
+              placeholder="חיפוש…"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && hits.length > 0) {
+                  e.preventDefault();
+                  pick(hits[0].id);
+                }
+              }}
+            />
+            <div className="max-h-64 overflow-y-auto overscroll-contain">
+              <button type="button" className="block w-full rounded px-3 py-2 text-right text-sm hover:bg-gray-50" onClick={() => pick("")}>
+                כל הגליונות
+              </button>
+              {hits.map((i) => (
+                <button
+                  key={i.id}
+                  type="button"
+                  className={`block w-full rounded px-3 py-2 text-right text-sm hover:bg-gray-50 ${i.id === value ? "bg-brand-50 font-semibold" : ""}`}
+                  onClick={() => pick(i.id)}
+                >
+                  {i.name}
+                </button>
+              ))}
+              {hits.length === 0 && <p className="px-3 py-2 text-sm text-gray-400">לא נמצא</p>}
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

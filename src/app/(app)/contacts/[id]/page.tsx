@@ -220,20 +220,28 @@ export default function ContactProfile({ params }: { params: Promise<{ id: strin
   const [sdEdit, setSdEdit] = useState<SpecialDonationRow | null>(null);
   const [sdCharge, setSdCharge] = useState<SpecialDonationRow | null>(null);
   const [sdOpts, setSdOpts] = useState<{ gilyonot: { id: number; category: string }[]; leregel: string[]; types: string[] } | null>(null);
+  // Open instantly from cache, then fill the option lists in the background.
   async function openSdEdit(d: SpecialDonationRow) {
+    const cat = peek<{ id: number; category: string; scopes?: string[] }[]>("/api/categories");
+    const opts0 = peek<{ listKey: string; value: string }[]>("/api/list-options");
+    const toOpts = (
+      cats: { id: number; category: string; scopes?: string[] }[],
+      opts: { listKey: string; value: string }[],
+    ) => ({
+      gilyonot: cats.filter((c) => c.scopes?.includes("donations")).map((c) => ({ id: c.id, category: c.category })),
+      leregel: opts.filter((o) => o.listKey === "leregel").map((o) => o.value),
+      types: opts.filter((o) => o.listKey === "donationType").map((o) => o.value),
+    });
+    setSdOpts(toOpts(cat ?? [], opts0 ?? []));
+    setSdEdit(d);
     try {
-      const [sd, opts] = await Promise.all([
-        api<{ gilyonot: { id: number; category: string }[] }>("/api/special-donations"),
+      const [cats, opts] = await Promise.all([
+        api<{ id: number; category: string; scopes?: string[] }[]>("/api/categories"),
         api<{ listKey: string; value: string }[]>("/api/list-options"),
       ]);
-      setSdOpts({
-        gilyonot: sd.gilyonot,
-        leregel: opts.filter((o) => o.listKey === "leregel").map((o) => o.value),
-        types: opts.filter((o) => o.listKey === "donationType").map((o) => o.value),
-      });
-      setSdEdit(d);
-    } catch (e) {
-      alert(e instanceof Error ? e.message : "שגיאה");
+      setSdOpts(toOpts(cats, opts));
+    } catch {
+      /* keep what we have */
     }
   }
   const [collapsedCats, setCollapsedCats] = useState<Set<string>>(new Set());
