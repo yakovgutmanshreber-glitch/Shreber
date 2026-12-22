@@ -19,7 +19,7 @@ export const GET = handler(async () => {
       include: { contact: true, category: true },
     }),
     prisma.category.findMany({
-      where: { mainCategory: { in: GILYON_NAMES }, scopes: { has: "donations" } },
+      where: { scopes: { has: "donations" } }, // any category marked for תרומות מיוחדות
       orderBy: { createdAt: "desc" }, // latest גיליון first
     }),
   ]);
@@ -73,8 +73,8 @@ export const POST = handler(async (req) => {
   const data = specialDonationSchema.parse(body);
   // Guard: the chosen category must actually be a גליון.
   const cat = await prisma.category.findUnique({ where: { id: data.categoryId } });
-  if (!cat || !GILYON_NAMES.includes(cat.mainCategory)) {
-    throw new ApiError("יש לבחור גיליון תקין (קטגוריה שהקטגוריה הראשית שלה 'גיליון')", 400);
+  if (!cat || !(GILYON_NAMES.includes(cat.mainCategory) || cat.scopes?.includes("donations"))) {
+    throw new ApiError("יש לבחור קטגוריה שסומנה לתרומות מיוחדות", 400);
   }
   // NOT a התחייבות: the donation is shown on the contact's card as a תרומה מיוחדת;
   // an obligation is only created when "התחייב לשלם" is ticked.
