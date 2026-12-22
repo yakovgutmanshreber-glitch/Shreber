@@ -687,56 +687,84 @@ export default function ContactProfile({ params }: { params: Promise<{ id: strin
           </div>
         )}
 
-        {/* תרומות מיוחדות — every donation recorded for this contact in a גיליון
-            (a התחייבות exists only if "התחייב לשלם" was ticked there). */}
+        {/* תרומות מיוחדות — every donation recorded for this contact, one blue card
+            per category (a התחייבות exists only if "התחייב לשלם" was ticked). */}
         {(contact.specialDonations?.length ?? 0) > 0 && (
-          <div className="mt-6">
-            <h3 className="mb-2 text-sm font-semibold text-gray-500">תרומות מיוחדות</h3>
-            <div className="overflow-x-auto rounded-lg border border-gray-200">
-              <table className="w-full">
-                <thead className="border-b border-gray-200 bg-gray-50">
-                  <tr>
-                    <th className="th">גיליון</th>
-                    <th className="th">לרגל</th>
-                    <th className="th">סוג</th>
-                    <th className="th">סכום</th>
-                    <th className="th">תאריך</th>
-                    <th className="th">נכנס לגיליון</th>
-                    <th className="th">התחייב לשלם</th>
-                    <th className="th"></th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {contact.specialDonations!.map((d) => (
-                    <tr key={d.id}>
-                      <td className="td">{d.category?.category ?? "—"}</td>
-                      <td className="td">{d.occasion ?? "—"}</td>
-                      <td className="td">{d.donationType ?? "—"}</td>
-                      <td className="td">{formatCurrency(d.amount, d.currency)}</td>
-                      <td className="td">{formatDate(d.entryDate)}</td>
-                      <td className="td">{d.inGilyon ? "✓" : "—"}</td>
-                      <td className="td">{d.obligationId ? "✓" : "—"}</td>
-                      <td className="td">
-                        <ConfirmButton
-                          className="text-sm text-red-600 hover:underline"
-                          message="למחוק תרומה זו? היא תימחק גם מלשונית תרומות מיוחדות."
-                          onConfirm={async () => {
-                            try {
-                              await api(`/api/special-donations/${d.id}`, { method: "DELETE" });
-                            } catch (e) {
-                              alert(e instanceof Error ? e.message : "שגיאה");
-                            }
-                            load();
-                          }}
-                        >
-                          מחיקה
-                        </ConfirmButton>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+          <div className="mt-6 space-y-4">
+            {(() => {
+              const byCat = new Map<string, SpecialDonationRow[]>();
+              for (const d of contact.specialDonations!) {
+                const k = d.category?.category ?? "ללא קטגוריה";
+                if (!byCat.has(k)) byCat.set(k, []);
+                byCat.get(k)!.push(d);
+              }
+              return [...byCat.entries()].map(([cat, rows]) => {
+                const key = `sd:${cat}`;
+                const collapsed = collapsedCats.has(key);
+                return (
+                  <div key={key} className="card overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => toggleCat(key)}
+                      className="flex w-full items-center justify-between bg-gradient-to-b from-brand-500 to-brand-600 px-4 py-3 text-right transition-colors hover:from-brand-500 hover:to-brand-700"
+                    >
+                      <span className="flex items-center gap-2 font-bold text-white">
+                        <span className="text-white/60">{collapsed ? "▸" : "▾"}</span>
+                        תרומות מיוחדות - {cat}
+                        <span className="text-xs font-normal text-white/60">({rows.length})</span>
+                      </span>
+                    </button>
+                    {!collapsed && (
+                      <div className="overflow-x-auto">
+                        <table className="w-full">
+                          <thead className="border-b border-gray-200 bg-gray-50">
+                            <tr>
+                              <th className="th">קטגוריה</th>
+                              <th className="th">לרגל</th>
+                              <th className="th">סוג</th>
+                              <th className="th">סכום</th>
+                              <th className="th">תאריך</th>
+                              <th className="th">נכנס לגיליון</th>
+                              <th className="th">התחייב לשלם</th>
+                              <th className="th"></th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-gray-100">
+                            {rows.map((d) => (
+                              <tr key={d.id}>
+                                <td className="td">{d.category?.category ?? "—"}</td>
+                                <td className="td">{d.occasion ?? "—"}</td>
+                                <td className="td">{d.donationType ?? "—"}</td>
+                                <td className="td">{formatCurrency(d.amount, d.currency)}</td>
+                                <td className="td">{formatDate(d.entryDate)}</td>
+                                <td className="td">{d.inGilyon ? "✓" : "—"}</td>
+                                <td className="td">{d.obligationId ? "✓" : "—"}</td>
+                                <td className="td">
+                                  <ConfirmButton
+                                    className="text-sm text-red-600 hover:underline"
+                                    message="למחוק תרומה זו? היא תימחק גם מלשונית תרומות מיוחדות."
+                                    onConfirm={async () => {
+                                      try {
+                                        await api(`/api/special-donations/${d.id}`, { method: "DELETE" });
+                                      } catch (e) {
+                                        alert(e instanceof Error ? e.message : "שגיאה");
+                                      }
+                                      load();
+                                    }}
+                                  >
+                                    מחיקה
+                                  </ConfirmButton>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                );
+              });
+            })()}
           </div>
         )}
 
