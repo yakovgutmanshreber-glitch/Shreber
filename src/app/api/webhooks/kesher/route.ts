@@ -138,7 +138,13 @@ export async function POST(req: Request) {
       if (obl && pick(obl, "ObligationReference")) {
         const flat: Record<string, unknown> = { ...body, ...(cust ?? {}), ...obl };
         if (chargeOpt) flat.ChargeOption = chargeOpt; // keep for card sync later
-        mark(await upsertObligation(flat));
+        // Kesher registers every charge we send as its own obligation. When this
+        // payload is for a charge WE made (stored locally on one of our
+        // obligations) don't create a second, category-less obligation for it.
+        const ref = toStr(pick(obl, "ObligationReference"));
+        const known = ref ? await prisma.obligation.findUnique({ where: { kesherObligationReference: ref }, select: { id: true } }) : null;
+        const ownTx = !known && txn ? await findOurTransaction(toStr(pick(txn, "NumTransaction")), toStr(pick(txn, "UniqNum", "uniq_num"))) : null;
+        if (!ownTx?.obligationId) mark(await upsertObligation(flat));
       }
       // A real charge (Kesher's monthly hok debit, success or סירוב).
       if (txn && pick(txn, "NumTransaction")) {
@@ -336,6 +342,14 @@ async function upsertObligation(body: Record<string, unknown>): Promise<"process
   return "processed";
 }
 
+async function findOurTransaction(numTransaction?: string | null, uniqNum?: string | null) {
+  const byNum = numTransaction
+    ? await prisma.transaction.findUnique({ where: { kesherNumTransaction: numTransaction } })
+    : null;
+  if (byNum) return byNum;
+  return uniqNum ? prisma.transaction.findFirst({ where: { uniqNum } }) : null;
+}
+
 async function upsertTransaction(body: Record<string, unknown>): Promise<"processed" | "ignored"> {
   const numTransaction = toStr(pick(body, "NumTransaction", "num_transaction"));
   const uniqNum = toStr(pick(body, "UniqNum", "uniq_num"));
@@ -364,9 +378,7 @@ async function upsertTransaction(body: Record<string, unknown>): Promise<"proces
     }
   }
 
-  const ours = numTransaction
-    ? await prisma.transaction.findUnique({ where: { kesherNumTransaction: numTransaction } })
-    : await prisma.transaction.findFirst({ where: { uniqNum } });
+  const ours = await findOurTransaction(numTransaction, uniqNum);
 
   // Contact: prefer the obligation's, else the existing record's, else match by
   // phone. A transaction with no contact match is captured as "unlinked".
