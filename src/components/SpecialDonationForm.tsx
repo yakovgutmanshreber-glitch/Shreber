@@ -65,20 +65,27 @@ export function SpecialDonationForm({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [contactQuery, setContactQuery] = useState("");
+  const [hitLimit, setHitLimit] = useState(30);
+  const [hitIdx, setHitIdx] = useState(0);
   const set = (k: keyof typeof form, v: unknown) => setForm((f) => ({ ...f, [k]: v }));
 
   const selectedContact = contacts.find((c) => c.id === form.contactId);
   // Word-based search: every typed word must appear somewhere in the name/phone,
   // in any order — so "ישראל פינקלשטיין" still finds "ישראל משה פינקלשטיין".
   const contactWords = contactQuery.trim().split(/\s+/).filter(Boolean);
-  const contactHits = contactWords.length
-    ? contacts
-        .filter((c) => {
-          const hay = `${fullName(c)} ${c.phone ?? ""}`;
-          return contactWords.every((w) => hay.includes(w));
-        })
-        .slice(0, 30)
+  const allHits = contactWords.length
+    ? contacts.filter((c) => {
+        const hay = `${fullName(c)} ${c.phone ?? ""}`;
+        return contactWords.every((w) => hay.includes(w));
+      })
     : [];
+  const contactHits = allHits.slice(0, hitLimit);
+  const pickContact = (c: ContactLite) => {
+    set("contactId", c.id);
+    setContactQuery("");
+    setHitLimit(30);
+    setHitIdx(0);
+  };
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -138,24 +145,50 @@ export function SpecialDonationForm({
               <input
                 className="input"
                 value={contactQuery}
-                onChange={(e) => setContactQuery(e.target.value)}
+                onChange={(e) => {
+                  setContactQuery(e.target.value);
+                  setHitLimit(30);
+                  setHitIdx(0);
+                }}
+                onKeyDown={(e) => {
+                  if (contactHits.length === 0) return;
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setHitIdx((i) => Math.min(i + 1, contactHits.length - 1));
+                  } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setHitIdx((i) => Math.max(i - 1, 0));
+                  } else if (e.key === "Enter") {
+                    e.preventDefault();
+                    pickContact(contactHits[Math.min(hitIdx, contactHits.length - 1)]);
+                  }
+                }}
                 placeholder="חפש איש קשר…"
               />
               {contactHits.length > 0 && (
-                <div className="absolute z-10 mt-1 max-h-60 w-full overflow-auto rounded-lg border border-slate-200 bg-white shadow-lift">
-                  {contactHits.map((c) => (
+                <div className="mt-1 max-h-60 w-full overflow-y-auto overscroll-contain rounded-lg border border-slate-200 bg-white shadow-lift">
+                  {contactHits.map((c, i) => (
                     <button
                       key={c.id}
                       type="button"
-                      className="block w-full px-3 py-2 text-right text-sm hover:bg-slate-50"
-                      onClick={() => {
-                        set("contactId", c.id);
-                        setContactQuery("");
+                      ref={(el) => {
+                        if (el && i === hitIdx) el.scrollIntoView({ block: "nearest" });
                       }}
+                      className={`block w-full px-3 py-2 text-right text-sm hover:bg-slate-50 ${i === hitIdx ? "bg-slate-100" : ""}`}
+                      onClick={() => pickContact(c)}
                     >
                       {fullName(c)}
                     </button>
                   ))}
+                  {allHits.length > contactHits.length && (
+                    <button
+                      type="button"
+                      className="block w-full px-3 py-2 text-center text-sm font-semibold text-brand-600 hover:bg-slate-50"
+                      onClick={() => setHitLimit((n) => n + 30)}
+                    >
+                      הצג עוד ({allHits.length - contactHits.length})
+                    </button>
+                  )}
                 </div>
               )}
             </div>
