@@ -242,9 +242,19 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
                     <td className="td text-gray-500">{t.comment || ""}</td>
                     <td className="td whitespace-nowrap text-left">
                       {t.source === "api" ? (
-                        <span className="whitespace-nowrap text-xs text-gray-400" title="עסקת קשר — לקריאה בלבד">
-                          🔒 קשר
-                        </span>
+                        (t as { kesherNumTransaction?: string | null }).kesherNumTransaction ? (
+                          <ConfirmButton
+                            className="text-sm text-red-600 hover:underline"
+                            message="לבטל את החיוב בקשר ולמחוק את העסקה?"
+                            onConfirm={() => removeTx(t.id)}
+                          >
+                            ביטול
+                          </ConfirmButton>
+                        ) : (
+                          <span className="whitespace-nowrap text-xs text-gray-400" title="עסקת קשר — לקריאה בלבד">
+                            🔒 קשר
+                          </span>
+                        )
                       ) : (
                         <>
                           <button className="text-sm text-brand-600 hover:underline" onClick={() => setEditTx(t)}>

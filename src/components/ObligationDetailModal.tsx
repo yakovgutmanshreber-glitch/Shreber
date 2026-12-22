@@ -666,9 +666,19 @@ export function ObligationDetailModal({
                       <td className="td text-left">
                         {t.source === "api" ? (
                           // Kesher-sourced transactions are read-only (§8.3).
-                          <span className="whitespace-nowrap text-xs text-gray-400" title="עסקת קשר — לקריאה בלבד">
-                            🔒 קשר
-                          </span>
+                          (t as { kesherNumTransaction?: string | null }).kesherNumTransaction ? (
+                            <ConfirmButton
+                              className="text-sm text-red-600 hover:underline"
+                              message="לבטל את החיוב בקשר ולמחוק את העסקה?"
+                              onConfirm={() => deleteTransaction(t.id!)}
+                            >
+                              ביטול
+                            </ConfirmButton>
+                          ) : (
+                            <span className="whitespace-nowrap text-xs text-gray-400" title="עסקת קשר — לקריאה בלבד">
+                              🔒 קשר
+                            </span>
+                          )
                         ) : (
                           <>
                             <button
