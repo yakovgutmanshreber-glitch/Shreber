@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { api, peek } from "@/lib/client";
+import { usePersistedState } from "@/lib/usePersistedState";
 import { formatCurrency } from "@/lib/format";
 import { Modal, PageHeader, EmptyState, ConfirmButton } from "@/components/ui";
 import { AmountInput } from "@/components/AmountInput";
@@ -46,6 +47,11 @@ export default function CategoriesPage() {
     load();
   }
 
+  // Main-category groups collapse like tabs; the גיליון group starts collapsed.
+  const [openMap, setOpenMap] = usePersistedState<Record<string, boolean>>("cat:open", {});
+  const isGilyonMain = (m: string) => m === "גיליון" || m === "גליון";
+  const isOpen = (m: string) => openMap[m] ?? !isGilyonMain(m);
+
   const grouped = categories.reduce<Record<string, Category[]>>((acc, c) => {
     (acc[c.mainCategory] ??= []).push(c);
     return acc;
@@ -77,9 +83,16 @@ export default function CategoriesPage() {
         <div className="space-y-6">
           {Object.entries(grouped).map(([main, items]) => (
             <div key={main} className="card overflow-hidden">
-              <div className="border-b border-gray-200 bg-gray-50 px-4 py-2 font-semibold text-gray-700">
-                {main}
-              </div>
+              <button
+                type="button"
+                onClick={() => setOpenMap((m) => ({ ...m, [main]: !isOpen(main) }))}
+                className="flex w-full items-center gap-2 bg-gradient-to-b from-brand-500 to-brand-600 px-4 py-2.5 text-right font-semibold text-white transition-colors hover:from-brand-500 hover:to-brand-700"
+              >
+                <span className="text-white/60">{isOpen(main) ? "▾" : "▸"}</span>
+                {isGilyonMain(main) ? "גליונות" : main}
+                <span className="text-xs font-normal text-white/60">({items.length})</span>
+              </button>
+              {isOpen(main) && (
               <table className="w-full">
                 <tbody className="divide-y divide-gray-100">
                   {items.map((c) => (
@@ -120,6 +133,7 @@ export default function CategoriesPage() {
                   ))}
                 </tbody>
               </table>
+              )}
             </div>
           ))}
         </div>
