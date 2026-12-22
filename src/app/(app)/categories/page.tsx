@@ -53,7 +53,9 @@ export default function CategoriesPage() {
   const isOpen = (m: string) => openMap[m] ?? !isGilyonMain(m);
 
   const grouped = categories.reduce<Record<string, Category[]>>((acc, c) => {
-    (acc[c.mainCategory] ??= []).push(c);
+    // "גליון" and "גיליון" are the same group.
+    const key = c.mainCategory === "גליון" ? "גיליון" : c.mainCategory;
+    (acc[key] ??= []).push(c);
     return acc;
   }, {});
 
@@ -206,10 +208,18 @@ function CategoryForm({
         <label className="label">קטגוריה ראשית *</label>
         <input
           className="input"
+          list="main-categories"
+          autoComplete="off"
           value={form.mainCategory}
           onChange={(e) => setForm((f) => ({ ...f, mainCategory: e.target.value }))}
           required
         />
+        <datalist id="main-categories">
+          {[...new Set((peek<Category[]>("/api/categories") ?? []).map((c) => c.mainCategory))].map((m) => (
+            <option key={m} value={m} />
+          ))}
+        </datalist>
+        <p className="mt-1 text-xs text-gray-400">בחר מהרשימה כדי להוסיף לקטגוריה ראשית קיימת. שם חדש יוצר קטגוריה ראשית חדשה.</p>
       </div>
       <div>
         <label className="label">קטגוריה *</label>
