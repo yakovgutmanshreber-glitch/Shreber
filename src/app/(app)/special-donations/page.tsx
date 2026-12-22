@@ -146,7 +146,8 @@ export default function SpecialDonationsPage() {
   // Which records to print: any combination of the three groups (a row is printed if
   // it matches ANY ticked group).
   // The options open as a dropdown under the print button (fixed at its position).
-  const [printFor, setPrintFor] = useState<{ name: string; rows: Row[]; top: number; left: number } | null>(null);
+  const [printFor, setPrintFor] = useState<{ id: number; name: string; rows: Row[]; top: number; left: number } | null>(null);
+  const [printCats, setPrintCats] = useState<number[]>([]);
   useEffect(() => {
     if (!printFor) return;
     const close = () => setPrintFor(null);
@@ -165,6 +166,9 @@ export default function SpecialDonationsPage() {
         (printOpts.notEntered && !r.inGilyon) ||
         (printOpts.noObligation && r.obligationId == null),
     );
+
+  const printRows = () => groups.filter((g) => printCats.includes(g.id)).flatMap((g) => g.rows);
+  const printNames = () => groups.filter((g) => printCats.includes(g.id)).map((g) => g.name).join(", ");
 
   // Print the chosen participants of a gilyon.
   function printGilyon(g: { name: string; rows: Row[] }) {
@@ -341,6 +345,7 @@ export default function SpecialDonationsPage() {
                     className="btn-secondary !py-1.5 text-xs"
                     onClick={(e) => {
                       const r = e.currentTarget.getBoundingClientRect();
+                      setPrintCats([g.id]);
                       setPrintFor(printFor?.name === g.name ? null : { ...g, top: r.bottom + 6, left: r.left });
                     }}
                   >
@@ -464,6 +469,23 @@ export default function SpecialDonationsPage() {
             style={{ top: printFor.top, left: Math.max(8, Math.min(printFor.left, window.innerWidth - 296)) }}
           >
             <p className="mb-2 text-sm font-semibold text-gray-700">הדפסה — {printFor.name}</p>
+            {groups.length > 1 && (
+              <div className="mb-3 max-h-40 space-y-1 overflow-y-auto border-b border-gray-100 pb-2">
+                <p className="text-xs font-medium text-gray-500">קטגוריות להדפסה</p>
+                {groups.map((g) => (
+                  <label key={g.id} className="flex cursor-pointer items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={printCats.includes(g.id)}
+                      onChange={(e) =>
+                        setPrintCats((c) => (e.target.checked ? [...c, g.id] : c.filter((x) => x !== g.id)))
+                      }
+                    />
+                    {g.name}
+                  </label>
+                ))}
+              </div>
+            )}
             <div className="space-y-2">
               {(
                 [
@@ -483,13 +505,13 @@ export default function SpecialDonationsPage() {
               ))}
             </div>
             <p className="mt-3 text-xs text-gray-500">
-              יודפסו <b>{printMatches(printFor.rows).length}</b> מתוך {printFor.rows.length} רשומות
+              יודפסו <b>{printMatches(printRows()).length}</b> מתוך {printRows().length} רשומות
             </p>
             <button
               className="btn-primary mt-3 w-full"
-              disabled={printMatches(printFor.rows).length === 0}
+              disabled={printMatches(printRows()).length === 0}
               onClick={() => {
-                printGilyon(printFor);
+                printGilyon({ name: printNames(), rows: printRows() });
                 setPrintFor(null);
               }}
             >
