@@ -19,6 +19,7 @@ export function ObligationDetailModal({
   contactCards = [],
   onChanged,
   onClose,
+  startWithCharge = false,
 }: {
   obligation: ObligationData & { id: number };
   transactions: TransactionData[];
@@ -26,12 +27,13 @@ export function ObligationDetailModal({
   contactCards?: SavedCard[];
   onChanged: () => void; // reload parent data (keeps modal open)
   onClose: () => void; // close the whole popup
+  startWithCharge?: boolean; // open the charge panel straight away
 }) {
   const [tab, setTab] = useState<"details" | "transactions" | "communications" | "tasks">("details");
   // Which transaction is being added/edited inside the transactions tab.
   const [txEditing, setTxEditing] = useState<"new" | TransactionData | null>(null);
   // Charge-balance panel state.
-  const [chargeOpen, setChargeOpen] = useState(false);
+  const [chargeOpen, setChargeOpen] = useState(startWithCharge);
   const [chargeCardId, setChargeCardId] = useState<number | "">(
     contactCards.find((c) => c.isDefault)?.id ?? contactCards[0]?.id ?? "",
   );

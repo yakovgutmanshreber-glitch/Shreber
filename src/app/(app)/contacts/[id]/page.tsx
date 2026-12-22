@@ -16,6 +16,8 @@ import {
 import { ContactForm, type ContactData } from "@/components/ContactForm";
 import { ObligationForm } from "@/components/ObligationForm";
 import { ObligationDetailModal } from "@/components/ObligationDetailModal";
+import { SpecialDonationForm } from "@/components/SpecialDonationForm";
+import { DonationChargeModal } from "@/components/DonationChargeModal";
 import { CreditCardsSection, type CreditCard } from "@/components/CreditCardsSection";
 import { KesherAdoptForm } from "@/components/KesherAdoptForm";
 import { renderSimcha, DEFAULT_SIMCHA_TEMPLATE, SIMCHA_OCCASIONS, SIMCHA_SUBJECT } from "@/lib/email/simcha";
@@ -65,6 +67,8 @@ interface Transaction {
 }
 interface SpecialDonationRow {
   id: number;
+  contactId: number;
+  categoryId: number;
   amount: number;
   currency: number;
   occasion: string | null;
@@ -213,6 +217,25 @@ export default function ContactProfile({ params }: { params: Promise<{ id: strin
   const [statementOpen, setStatementOpen] = useState(false);
   const [openOblId, setOpenOblId] = useState<number | null>(null);
   // Collapsed category groups in the obligations table (by category name).
+  const [sdEdit, setSdEdit] = useState<SpecialDonationRow | null>(null);
+  const [sdCharge, setSdCharge] = useState<SpecialDonationRow | null>(null);
+  const [sdOpts, setSdOpts] = useState<{ gilyonot: { id: number; category: string }[]; leregel: string[]; types: string[] } | null>(null);
+  async function openSdEdit(d: SpecialDonationRow) {
+    try {
+      const [sd, opts] = await Promise.all([
+        api<{ gilyonot: { id: number; category: string }[] }>("/api/special-donations"),
+        api<{ listKey: string; value: string }[]>("/api/list-options"),
+      ]);
+      setSdOpts({
+        gilyonot: sd.gilyonot,
+        leregel: opts.filter((o) => o.listKey === "leregel").map((o) => o.value),
+        types: opts.filter((o) => o.listKey === "donationType").map((o) => o.value),
+      });
+      setSdEdit(d);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "שגיאה");
+    }
+  }
   const [collapsedCats, setCollapsedCats] = useState<Set<string>>(new Set());
   const toggleCat = (cat: string) =>
     setCollapsedCats((prev) => {
@@ -740,6 +763,19 @@ export default function ContactProfile({ params }: { params: Promise<{ id: strin
                                 <td className="td">{d.inGilyon ? "✓" : "—"}</td>
                                 <td className="td">{d.obligationId ? "✓" : "—"}</td>
                                 <td className="td">
+                                  <div className="flex gap-3">
+                                  <button
+                                    className="text-sm font-semibold text-emerald-700 hover:underline"
+                                    onClick={() => {
+                                      if (!d.obligationId && !window.confirm("כדי לחייב תיווצר התחייבות לתשלום לתרומה הזו. להמשיך?")) return;
+                                      setSdCharge(d);
+                                    }}
+                                  >
+                                    חייב
+                                  </button>
+                                  <button className="text-sm text-brand-600 hover:underline" onClick={() => openSdEdit(d)}>
+                                    עריכה
+                                  </button>
                                   <ConfirmButton
                                     className="text-sm text-red-600 hover:underline"
                                     message="למחוק תרומה זו? היא תימחק גם מלשונית תרומות מיוחדות."
@@ -754,6 +790,7 @@ export default function ContactProfile({ params }: { params: Promise<{ id: strin
                                   >
                                     מחיקה
                                   </ConfirmButton>
+                                  </div>
                                 </td>
                               </tr>
                             ))}
@@ -855,6 +892,34 @@ export default function ContactProfile({ params }: { params: Promise<{ id: strin
           </Modal>
         );
       })()}
+
+      {sdEdit && sdOpts && (
+        <Modal open={true} onClose={() => setSdEdit(null)} title="עריכת תרומה מיוחדת">
+          <SpecialDonationForm
+            contacts={[{ id: contact.id, firstName: contact.firstName, lastName: contact.lastName ?? null }]}
+            gilyonot={sdOpts.gilyonot}
+            defaultGilyonId={null}
+            leregelOptions={sdOpts.leregel}
+            donationTypeOptions={sdOpts.types}
+            record={sdEdit}
+            onSaved={() => {
+              setSdEdit(null);
+              load();
+            }}
+            onCancel={() => setSdEdit(null)}
+          />
+        </Modal>
+      )}
+      {sdCharge && (
+        <DonationChargeModal
+          donation={{ id: sdCharge.id, contactId: contact.id, obligationId: sdCharge.obligationId }}
+          onClose={() => {
+            setSdCharge(null);
+            load();
+          }}
+          onChanged={load}
+        />
+      )}
 
       <Modal open={cardsOpen} onClose={() => setCardsOpen(false)} title="כרטיסי אשראי" wide>
         <CreditCardsSection contactId={contact.id} cards={contact.creditCards} onChanged={load} />
