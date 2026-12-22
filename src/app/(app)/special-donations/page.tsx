@@ -427,6 +427,21 @@ export default function SpecialDonationsPage() {
                               חייב
                             </button>
                             <button
+                              className="text-sm text-gray-600 hover:underline"
+                              onClick={async () => {
+                                if (!window.confirm("להעביר להכנסות? השיוך לאיש הקשר יבוטל והתרומה תוסר מכאן.")) return;
+                                setRecords((prev) => prev.filter((x) => x.id !== r.id));
+                                try {
+                                  await api(`/api/special-donations/${r.id}/to-income`, { method: "POST" });
+                                } catch (e) {
+                                  alert(e instanceof Error ? e.message : "שגיאה");
+                                }
+                                load();
+                              }}
+                            >
+                              → הכנסות
+                            </button>
+                            <button
                               className="text-sm text-brand-600 hover:underline"
                               onClick={() => {
                                 setEditing(r);

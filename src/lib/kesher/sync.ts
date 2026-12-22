@@ -215,7 +215,17 @@ export async function importTransactions(
     let obligationId: number | null = null;
     let kind: "income" | "expense" = "income";
     const oblRef = s(r.ObligationReference);
-    if (oblRef && oblRef !== "0") {
+    // A charge we sent ourselves (already stored locally, linked to an obligation)
+    // keeps that obligation — don't spawn a second, category-less shell from
+    // Kesher's reference for it.
+    const ownTx = await prisma.transaction.findUnique({
+      where: { kesherNumTransaction: numTransaction },
+      select: { obligationId: true, obligation: { select: { kind: true, contactId: true } } },
+    });
+    if (ownTx?.obligationId) {
+      obligationId = ownTx.obligationId;
+      kind = (ownTx.obligation?.kind as "income" | "expense") ?? "income";
+    } else if (oblRef && oblRef !== "0") {
       if (obligationCache.has(oblRef)) {
         const o = obligationCache.get(oblRef)!;
         obligationId = o.id;

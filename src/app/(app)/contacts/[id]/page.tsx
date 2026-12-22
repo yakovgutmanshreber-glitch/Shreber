@@ -720,11 +720,12 @@ export default function ContactProfile({ params }: { params: Promise<{ id: strin
 
         {/* תרומות מיוחדות — every donation recorded for this contact, one blue card
             per category (a התחייבות exists only if "התחייב לשלם" was ticked). */}
-        {(contact.specialDonations?.length ?? 0) > 0 && (
+        {(contact.specialDonations ?? []).some((d) => !d.obligationId) && (
           <div className="mt-6 space-y-4">
             {(() => {
               const byCat = new Map<string, SpecialDonationRow[]>();
-              for (const d of contact.specialDonations!) {
+              // A donation with an obligation is shown in obligations only.
+              for (const d of contact.specialDonations!.filter((x) => !x.obligationId)) {
                 const k = d.category?.category ?? "ללא קטגוריה";
                 if (!byCat.has(k)) byCat.set(k, []);
                 byCat.get(k)!.push(d);
