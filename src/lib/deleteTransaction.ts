@@ -1,0 +1,21 @@
+import { api } from "@/lib/client";
+
+// Delete a transaction. Kesher charges are cancelled in Kesher first; if that is
+// no longer possible the user is offered a refund (credit) instead.
+export async function deleteTransactionEverywhere(id: number): Promise<boolean> {
+  try {
+    await api(`/api/transactions/${id}`, { method: "DELETE" });
+    return true;
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "שגיאה";
+    if (msg.includes("אפשר לזכות")) {
+      if (window.confirm(`${msg}\n\nלזכות את הלקוח ולמחוק את העסקה?`)) {
+        await api(`/api/transactions/${id}?refund=1`, { method: "DELETE" });
+        return true;
+      }
+      return false;
+    }
+    alert(msg);
+    return false;
+  }
+}

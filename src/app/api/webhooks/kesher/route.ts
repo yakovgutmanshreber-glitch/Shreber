@@ -288,6 +288,29 @@ async function upsertObligation(body: Record<string, unknown>): Promise<"process
   const statusRaw = pick(body, "ObligationStatus", "Status", "status");
   const existing = await prisma.obligation.findUnique({ where: { kesherObligationReference: ref } });
 
+  // Kesher registers every charge WE send as an obligation of its own. If this
+  // reference belongs to a charge we already stored on one of our obligations,
+  // don't create a second (category-less) obligation for it.
+  if (!existing) {
+    const byRef = await prisma.transaction.findFirst({
+      where: { kesherObligationReference: ref, obligationId: { not: null } },
+      select: { id: true },
+    });
+    if (byRef) return "ignored";
+    const amt = toAmount(pick(body, "Sum", "sum"));
+    const recent = await prisma.transaction.findFirst({
+      where: {
+        source: "api",
+        obligationId: { not: null },
+        createdAt: { gte: new Date(Date.now() - 15 * 60 * 1000) },
+        obligation: { kesherObligationReference: null, chargeType: "onetime" },
+        ...(amt != null ? { amount: amt } : {}),
+      },
+      select: { id: true },
+    });
+    if (recent) return "ignored";
+  }
+
   // NEW obligation from Kesher: capture it. Auto-link to a contact when its
   // phone matches; otherwise leave it unlinked for the review screen.
   if (!existing) {
@@ -447,10 +470,22 @@ async function upsertTransaction(body: Record<string, unknown>): Promise<"proces
       where: { id: ours.id },
       data: {
         ...data,
-        obligationId: obligation?.id ?? ours.obligationId,
-        contactId: obligation?.contactId ?? ours.contactId,
+        // A charge we created stays on OUR obligation (and its category).
+        obligationId: ours.obligationId ?? obligation?.id ?? null,
+        contactId: ours.contactId ?? obligation?.contactId ?? null,
       },
     });
+    // Clean up a category-less shell that an earlier webhook made for this ref.
+    if (
+      ours.obligationId &&
+      obligation &&
+      obligation.id !== ours.obligationId &&
+      !obligation.categoryId &&
+      obligation.comment === "התקבל מקשר (Webhook)" &&
+      (await prisma.transaction.count({ where: { obligationId: obligation.id } })) === 0
+    ) {
+      await prisma.obligation.delete({ where: { id: obligation.id } }).catch(() => {});
+    }
   } else {
     await prisma.transaction.create({ data });
   }

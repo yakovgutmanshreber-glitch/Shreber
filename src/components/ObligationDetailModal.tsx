@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { deleteTransactionEverywhere } from "@/lib/deleteTransaction";
 import { api } from "@/lib/client";
 import { formatCurrency, formatMoney, formatDate } from "@/lib/format";
 import { ObligationForm, type ObligationData, type SavedCard } from "@/components/ObligationForm";
@@ -89,7 +90,7 @@ export function ObligationDetailModal({
   }
 
   async function deleteTransaction(id: number) {
-    await api(`/api/transactions/${id}`, { method: "DELETE" });
+    if (!(await deleteTransactionEverywhere(id))) return;
     onChanged();
   }
 

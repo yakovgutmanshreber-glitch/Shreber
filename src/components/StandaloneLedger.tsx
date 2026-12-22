@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { deleteTransactionEverywhere } from "@/lib/deleteTransaction";
 import { api } from "@/lib/client";
 import { formatCurrency, formatMoney, formatDate } from "@/lib/format";
 import { PAYMENT_METHOD, statusLabel } from "@/lib/constants";
@@ -63,7 +64,7 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
   const [detail, setDetail] = useState<ObligationDetail | null>(null);
 
   async function removeTx(id: number) {
-    await api(`/api/transactions/${id}`, { method: "DELETE" });
+    if (!(await deleteTransactionEverywhere(id))) return;
     load();
   }
 

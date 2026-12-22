@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { handler, serialize, ApiError } from "@/lib/api";
 import { transactionSchema } from "@/lib/schemas";
+import { kesher } from "@/lib/kesher/client";
 
 async function getId(ctx: { params: Promise<Record<string, string>> }) {
   const { id } = await ctx.params;
@@ -21,8 +22,35 @@ export const PATCH = handler(async (req, ctx) => {
   return serialize(transaction);
 });
 
-export const DELETE = handler(async (_req, ctx) => {
+// DELETE /api/transactions/[id]
+//  - A transaction charged through Kesher is cancelled there first (before it is
+//    transmitted). If Kesher refuses because it already passed, answer 409 so the
+//    UI can offer a refund; ?refund=1 credits it instead. ?localOnly=1 skips Kesher.
+export const DELETE = handler(async (req, ctx) => {
   const id = await getId(ctx);
+  const url = new URL(req.url);
+  const refund = url.searchParams.get("refund") === "1";
+  const localOnly = url.searchParams.get("localOnly") === "1";
+  const tx = await prisma.transaction.findUnique({ where: { id } });
+  if (!tx) throw new ApiError("עסקה לא נמצאה", 404);
+
+  const inKesher =
+    !localOnly && tx.source === "api" && !!tx.kesherNumTransaction && tx.statusCode !== 22; // 22 = already refunded/cancelled marker
+  if (inKesher) {
+    const num = tx.kesherNumTransaction as string;
+    if (refund) {
+      const r = await kesher.creditTransaction({ numTransaction: num });
+      if (!r.ok) throw new ApiError(`הזיכוי בקשר נכשל: ${r.message ?? "שגיאה"}. העסקה לא נמחקה.`, 502);
+    } else {
+      const r = await kesher.cancelTranByNumTransaction(num);
+      if (!r.ok) {
+        throw new ApiError(
+          `לא ניתן לבטל בקשר (${r.message ?? "ייתכן שהעסקה כבר הועברה"}). אפשר לזכות את הלקוח במקום.`,
+          409,
+        );
+      }
+    }
+  }
   await prisma.transaction.delete({ where: { id } });
   return { ok: true };
 });
