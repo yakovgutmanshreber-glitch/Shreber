@@ -627,7 +627,15 @@ export const kesher = {
   /** Cancel a transaction before transmission. */
   async cancelTranByNumTransaction(numTransaction: string): Promise<KesherResult> {
     if (isMockMode()) return mockLegacy({ cancelled: true });
-    return postLegacy("CancelTranByNumTransaction", { numTransaction });
+    // Kesher requires a separate apiKey (issued by Kesher) for this function,
+    // and cancelHok (also cancel the standing order tied to the transaction).
+    const apiKey = process.env.KESHER_CANCEL_API_KEY ?? "";
+    if (!apiKey) {
+      throw new KesherConfigError(
+        "ביטול עסקה בקשר דורש מפתח apiKey ייעודי. יש להגדיר אותו במשתנה הסביבה KESHER_CANCEL_API_KEY (Vercel) ולפרוס מחדש.",
+      );
+    }
+    return postLegacy("CancelTranByNumTransaction", { numTransaction, cancelHok: false, apiKey });
   },
 
   /** Validate a card number. */

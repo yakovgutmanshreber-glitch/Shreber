@@ -50,7 +50,7 @@ export const DELETE = handler(async (req, ctx) => {
         if (/הועבר|הוטס|שודר|נשלח לסליקה|עבר סליקה|transmitted|already/i.test(why)) {
           throw new ApiError(`לא ניתן לבטל בקשר (${why}). אפשר לזכות את הלקוח במקום.`, 409);
         }
-        throw new ApiError(`הביטול בקשר נכשל: ${why}. העסקה לא נמחקה. ייתכן שחסרה הרשאת ביטול למשתמש ה-API בקשר.`, 502);
+        throw new ApiError(`הביטול בקשר נכשל: ${why}. העסקה לא נמחקה. ייתכן שמפתח ה-apiKey לביטול (KESHER_CANCEL_API_KEY) שגוי או חסר.`, 502);
       }
     }
   }
