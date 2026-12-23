@@ -627,7 +627,8 @@ export const kesher = {
   /** Cancel a transaction before transmission. */
   async cancelTranByNumTransaction(numTransaction: string): Promise<KesherResult> {
     if (isMockMode()) return mockLegacy({ cancelled: true });
-    return postLegacy("CancelTranByNumTransaction", { numTransaction });
+    // Other legacy calls name this field `transactionNum`; send both spellings.
+    return postLegacy("CancelTranByNumTransaction", { numTransaction, transactionNum: numTransaction });
   },
 
   /** Validate a card number. */
