@@ -404,7 +404,7 @@ export function TransactionForm({
       </div>
 
       {isBank && (
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
             <label className="label">בנק</label>
             <input className="input" value={form.bank ?? ""} onChange={(e) => set("bank", e.target.value)} />
@@ -455,7 +455,7 @@ export function TransactionForm({
               ))}
             </select>
           ) : (
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="col-span-2">
                 <label className="label">מספר כרטיס</label>
                 <input className="input" inputMode="numeric" value={card.cardNumber} onChange={(e) => setC("cardNumber", e.target.value)} required />

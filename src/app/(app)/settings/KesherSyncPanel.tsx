@@ -81,7 +81,7 @@ export function KesherSyncPanel() {
       {result && (
         <div className="rounded-lg bg-green-50 px-4 py-3 text-sm text-green-800">
           <div className="font-semibold">הייבוא הושלם ✓</div>
-          <ul className="mt-1 grid grid-cols-2 gap-x-4 gap-y-0.5">
+          <ul className="mt-1 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-0.5">
             <li>נשלפו מקשר: {result.fetched}</li>
             <li>עסקאות חדשות: {result.created}</li>
             <li>עסקאות שעודכנו: {result.updated}</li>

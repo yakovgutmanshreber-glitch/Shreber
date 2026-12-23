@@ -103,7 +103,7 @@ export default function DashboardPage() {
       </div>
 
       {/* summary boxes */}
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
         <KpiCard label="אנשי קשר" value={String(k.contacts)} accent="from-brand-400 to-brand-600" href="/contacts" />
         <KpiCard label="התחייבויות חדשות" value={String(k.newObligations)} sub="החודש" accent="from-brand-400 to-brand-600" />
         <KpiCard label="עבר בהצלחה" value={formatCurrency(k.passedIncome.sum)} sub={`${k.passedIncome.count} תנועות · החודש`} accent="from-emerald-400 to-emerald-600" />

@@ -538,7 +538,7 @@ export function ObligationForm({
               <span className="text-xs text-gray-400">נקבע בקשר — לא ניתן לשינוי</span>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:grid-cols-4">
               {Object.entries(PAYMENT_METHOD).filter(([v]) => v !== "bit").map(([v, l]) => {
                 const active = form.paymentMethod === v;
                 return (
@@ -563,7 +563,7 @@ export function ObligationForm({
 
         {/* Check payment: check number + bank/branch/account. */}
         {form.paymentMethod === "check" && (
-          <div className="sm:col-span-2 grid grid-cols-2 gap-3 rounded-xl border border-gray-200 bg-gray-50/50 p-3">
+          <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-gray-200 bg-gray-50/50 p-3">
             <div>
               <label className="label">מספר צ׳ק</label>
               <input className="input" value={form.checkNumber ?? ""} onChange={(e) => set("checkNumber", e.target.value)} />
@@ -585,7 +585,7 @@ export function ObligationForm({
 
         {/* Bank transfer / הו״ק: bank/branch/account only. */}
         {form.paymentMethod === "bank" && (
-          <div className="sm:col-span-2 grid grid-cols-3 gap-3 rounded-xl border border-gray-200 bg-gray-50/50 p-3">
+          <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-xl border border-gray-200 bg-gray-50/50 p-3">
             <div>
               <label className="label">בנק</label>
               <input className="input" value={form.bank ?? ""} onChange={(e) => set("bank", e.target.value)} />
@@ -606,7 +606,7 @@ export function ObligationForm({
         {isCredit && !isKesherTracked && (
           <div className="sm:col-span-2">
             <label className="label">סוג חיוב</label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <button
                 type="button"
                 className={form.chargeType === "recurring" ? "btn-primary" : "btn-secondary"}
@@ -882,7 +882,7 @@ export function ObligationForm({
               <p className="rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-700">
                 הכרטיס נשלח לקשר לצורך חיוב ויצירת טוקן. מספר הכרטיס וה-CVV אינם נשמרים במערכת.
               </p>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="col-span-2">
                   <label className="label">מספר כרטיס</label>
                   <input
@@ -982,7 +982,7 @@ export function ObligationForm({
             </button>
           </div>
           {recordTx && (
-            <div className="mt-3 grid grid-cols-2 gap-3">
+            <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="label">סכום העסקה (₪)</label>
                 <input

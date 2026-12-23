@@ -345,7 +345,7 @@ export function ObligationDetailModal({
             הזן את הכרטיס החדש. הוא נשלח לקשר לאסימון (טוקן) — <b>ללא חיוב</b>. מספר הכרטיס אינו נשמר
             במערכת, רק הטוקן. ההוראה תעודכן לכרטיס החדש בקשר.
           </p>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="col-span-2">
               <label className="label">מספר כרטיס</label>
               <input
@@ -587,7 +587,7 @@ export function ObligationDetailModal({
                 </div>
               ) : (
                 <div className="space-y-2">
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <input
                       className="input col-span-2"
                       inputMode="numeric"

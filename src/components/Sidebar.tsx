@@ -17,7 +17,7 @@ function HebrewDateChip() {
   }, []);
   if (!info) return null;
   return (
-    <div className="hidden rounded-xl border border-white/10 bg-gradient-to-l from-white/10 to-white/5 px-3 py-2 lg:block">
+    <div className="rounded-xl border border-white/10 bg-gradient-to-l from-white/10 to-white/5 px-3 py-2 md:hidden lg:block">
       <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
         <span>🕎</span> היום
       </div>
@@ -207,15 +207,38 @@ export function Sidebar({ userName, role }: { userName: string; role: "admin" | 
     return last && (last === href || last.startsWith(href + "/") || last.startsWith(href + "?")) ? last : href;
   };
 
+  // Phones: the sidebar becomes a drawer opened from a top bar.
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => setMenuOpen(false), [pathname]);
+
   return (
-    <aside className="fixed inset-y-0 right-0 z-30 flex w-[76px] flex-col border-l border-white/5 bg-gradient-to-b from-[#141a2e] via-[#111629] to-[#0c0f1d] text-slate-300 lg:w-[264px]">
+    <>
+    <div className="fixed inset-x-0 top-0 z-20 flex h-14 items-center gap-3 border-b border-white/5 bg-[#141a2e] px-3 md:hidden">
+      <button
+        type="button"
+        aria-label="תפריט"
+        onClick={() => setMenuOpen(true)}
+        className="flex h-10 w-10 items-center justify-center rounded-lg text-white hover:bg-white/10"
+      >
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+          <path d="M4 7h16M4 12h16M4 17h16" />
+        </svg>
+      </button>
+      <span className="font-extrabold text-white">ניהול כספים</span>
+    </div>
+    {menuOpen && <div className="fixed inset-0 z-30 bg-slate-900/60 md:hidden" onClick={() => setMenuOpen(false)} />}
+    <aside
+      className={`fixed inset-y-0 right-0 z-40 flex w-[264px] flex-col border-l border-white/5 bg-gradient-to-b from-[#141a2e] via-[#111629] to-[#0c0f1d] text-slate-300 transition-transform duration-200 md:z-30 md:w-[76px] md:translate-x-0 lg:w-[264px] ${
+        menuOpen ? "translate-x-0" : "translate-x-full"
+      }`}
+    >
       {/* Logo */}
       <div className="flex items-center gap-3 px-4 py-5">
         <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-white p-1 shadow-glow">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/logo.png" alt="לוגו" className="h-full w-full object-contain" />
         </span>
-        <div className="hidden min-w-0 lg:block">
+        <div className="min-w-0 md:hidden lg:block">
           <div className="truncate font-extrabold tracking-tight text-white">ניהול כספים</div>
           <div className="truncate text-[11px] text-slate-400">דברי אלקים חיים</div>
         </div>
@@ -240,7 +263,7 @@ export function Sidebar({ userName, role }: { userName: string; role: "admin" | 
               <span className="shrink-0">
                 <Icon name={item.icon} />
               </span>
-              <span className="hidden truncate lg:block">{item.label}</span>
+              <span className="truncate md:hidden lg:block">{item.label}</span>
             </Link>
           );
         })}
@@ -253,7 +276,7 @@ export function Sidebar({ userName, role }: { userName: string; role: "admin" | 
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand-400 to-brand-600 text-sm font-bold text-white ring-2 ring-white/10">
             {userName.charAt(0).toUpperCase()}
           </span>
-          <div className="hidden min-w-0 lg:block">
+          <div className="min-w-0 md:hidden lg:block">
             <div className="truncate text-sm font-semibold text-white">{userName}</div>
             <div className="text-[11px] text-slate-400">{role === "admin" ? "מנהל" : "משתמש"}</div>
           </div>
@@ -261,12 +284,13 @@ export function Sidebar({ userName, role }: { userName: string; role: "admin" | 
         <button
           onClick={() => signOut({ callbackUrl: "/login" })}
           title="יציאה"
-          className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/10 px-3 py-2 text-sm font-medium text-slate-300 transition-colors hover:bg-white/5 lg:justify-start"
+          className="flex w-full items-center justify-start gap-2 rounded-xl border border-white/10 px-3 py-2 text-sm font-medium text-slate-300 transition-colors hover:bg-white/5 md:justify-center lg:justify-start"
         >
           <Icon name="logout" />
-          <span className="hidden lg:block">יציאה</span>
+          <span className="md:hidden lg:block">יציאה</span>
         </button>
       </div>
     </aside>
+    </>
   );
 }

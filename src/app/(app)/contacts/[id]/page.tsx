@@ -192,7 +192,7 @@ function OngoingSummaryStrip({ s }: { s: NonNullable<ReturnType<typeof ongoingSu
       <div className="mb-2 text-right text-xs font-bold text-amber-700">
         הוראת קבע חודשיות ({s.year})
       </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
         <SummaryCard label="אמור לתת (חודשי)" value={formatCurrency(s.monthly, s.currency)} tone="blue" />
         <SummaryCard label={`אמור לתת (${s.year})`} value={formatCurrency(s.yearExpected, s.currency)} tone="blue" />
         <SummaryCard label="נגבה השנה" value={formatCurrency(s.collectedYear, s.currency)} tone="green" />
@@ -490,7 +490,7 @@ export default function ContactProfile({ params }: { params: Promise<{ id: strin
       </div>
 
       {/* Summary */}
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
         <SummaryCard label="סך הכנסות (התחייבות מלאה)" value={formatCurrency(money.committed, money.currency)} tone="blue" />
         <SummaryCard label="נגבה בפועל" value={formatCurrency(money.collected, money.currency)} tone="green" />
         <SummaryCard label="לא עבר" value={formatCurrency(money.failed, money.currency)} tone="red" />
