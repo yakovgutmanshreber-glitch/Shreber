@@ -114,6 +114,12 @@ function txFailed(t: Transaction): boolean {
   if (/סירוב|נדח|נכשל|בוטל/.test(st) || /declin|fail/i.test(st)) return true;
   return t.statusCode != null && TX_FAILED_CODES.has(t.statusCode);
 }
+// A זיכוי: marked by hand / by the Kesher webhook (comment starts with "זיכוי"), or
+// every transaction on it is a credit (covers credits that arrived earlier).
+function isCreditObl(o: { comment?: string | null }, txs: Transaction[]): boolean {
+  if ((o.comment ?? "").startsWith("זיכוי")) return true;
+  return txs.length > 0 && txs.every((t) => t.transactionType === "credit");
+}
 // ₪ value of the transactions (each at its own saved rate).
 function sum(txs: Transaction[]): number {
   return txs.reduce((s, t) => s + txIls(t), 0);
@@ -219,6 +225,7 @@ export default function ContactProfile({ params }: { params: Promise<{ id: strin
   const [statementOpen, setStatementOpen] = useState(false);
   const [openOblId, setOpenOblId] = useState<number | null>(null);
   // Collapsed category groups in the obligations table (by category name).
+  const [rowMenu, setRowMenu] = useState<{ x: number; y: number; obl: Obligation; credit: boolean } | null>(null);
   const [sdEdit, setSdEdit] = useState<SpecialDonationRow | null>(null);
   const [sdCharge, setSdCharge] = useState<SpecialDonationRow | null>(null);
   const [sdOpts, setSdOpts] = useState<{ gilyonot: { id: number; category: string }[]; leregel: string[]; types: string[] } | null>(null);
@@ -648,14 +655,16 @@ export default function ContactProfile({ params }: { params: Promise<{ id: strin
                             return (
                               <tr
                                 key={o.id}
-                                className={`cursor-pointer hover:bg-gray-50 ${
-                                  (o as { comment?: string | null }).comment?.startsWith("זיכוי") ? "bg-emerald-50/70" : ""
-                                }`}
+                                className={`cursor-pointer hover:bg-gray-50 ${isCreditObl(o as { comment?: string | null }, txs) ? "bg-emerald-50/70" : ""}`}
+                                onContextMenu={(e) => {
+                                  e.preventDefault();
+                                  setRowMenu({ x: e.clientX, y: e.clientY, obl: o, credit: isCreditObl(o as { comment?: string | null }, txs) });
+                                }}
                                 onClick={() => setOpenOblId(o.id)}
                               >
                                 <td className="td num text-gray-500">
                                   {o.kesherObligationReference ?? <span className="text-gray-400">ידני</span>}
-                                  {(o as { comment?: string | null }).comment?.startsWith("זיכוי") && (
+                                  {isCreditObl(o as { comment?: string | null }, txs) && (
                                     <span className="mr-2 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-700">
                                       זיכוי
                                     </span>
@@ -934,6 +943,38 @@ export default function ContactProfile({ params }: { params: Promise<{ id: strin
         );
       })()}
 
+      {rowMenu && (
+        <>
+          <div
+            className="fixed inset-0 z-40"
+            onClick={() => setRowMenu(null)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setRowMenu(null);
+            }}
+          />
+          <div
+            className="fixed z-50 min-w-[170px] rounded-xl border border-gray-200 bg-white py-1 shadow-xl"
+            style={{ top: rowMenu.y, left: Math.max(8, Math.min(rowMenu.x, window.innerWidth - 190)) }}
+          >
+            <button
+              className="block w-full px-4 py-2 text-right text-sm text-emerald-700 hover:bg-emerald-50"
+              onClick={async () => {
+                const m = rowMenu;
+                setRowMenu(null);
+                try {
+                  await api(`/api/obligations/${m.obl.id}/credit`, { method: "POST", body: { credit: !m.credit } });
+                } catch (e) {
+                  alert(e instanceof Error ? e.message : "שגיאה");
+                }
+                load();
+              }}
+            >
+              {rowMenu.credit ? "בטל סימון זיכוי" : "הפוך לזיכוי"}
+            </button>
+          </div>
+        </>
+      )}
       {sdEdit && sdOpts && (
         <Modal open={true} onClose={() => setSdEdit(null)} title="עריכת תרומה מיוחדת">
           <SpecialDonationForm
