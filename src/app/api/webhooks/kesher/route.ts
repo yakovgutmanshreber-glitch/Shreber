@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { kesher } from "@/lib/kesher/client";
+import { allocateKesherPayment, SPLIT_PREFIX } from "@/lib/payment-allocation";
 import { currencyToCode } from "@/lib/kesher/sync";
 import { KESHER_OBLIGATION_STATUS_CODE } from "@/lib/constants";
 
@@ -491,6 +492,10 @@ async function upsertTransaction(body: Record<string, unknown>): Promise<"proces
         ...data,
         // A charge we created stays on OUR obligation (and its category).
         obligationId: ours.obligationId ?? obligation?.id ?? null,
+        // A split payment keeps the part we allocated.
+        ...(ours.comment?.startsWith(SPLIT_PREFIX)
+          ? { amount: ours.amount, amountIls: ours.amountIls, comment: ours.comment }
+          : {}),
         contactId: ours.contactId ?? obligation?.contactId ?? null,
       },
     });
@@ -506,7 +511,9 @@ async function upsertTransaction(body: Record<string, unknown>): Promise<"proces
       await prisma.obligation.delete({ where: { id: obligation.id } }).catch(() => {});
     }
   } else {
-    await prisma.transaction.create({ data });
+    const created = await prisma.transaction.create({ data });
+    // A direct Kesher payment (webhook shell) pays the contact's open debts.
+    await allocateKesherPayment(created.id);
   }
 
   // A credit (זיכוי) whose obligation was created from the webhook: label it.
