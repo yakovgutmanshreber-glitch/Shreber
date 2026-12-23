@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { deleteTransactionEverywhere } from "@/lib/deleteTransaction";
 import { api } from "@/lib/client";
 import { formatCurrency, formatMoney, formatDate } from "@/lib/format";
+import { obligationFigures, type BalanceTx } from "@/lib/obligation-balance";
 import { ObligationForm, type ObligationData, type SavedCard } from "@/components/ObligationForm";
 import { TransactionForm, type TransactionData } from "@/components/TransactionForm";
 import { TxStatusBadge, ConfirmButton, ObligationStatusBadge } from "@/components/ui";
@@ -153,15 +154,26 @@ export function ObligationDetailModal({
   }
 
   const total = transactions.reduce((s, t) => s + Number(t.amount ?? 0), 0);
-  const TX_SUCCESS = new Set([0, 4, 11, 22]);
-  const paid = transactions
-    .filter((t) => {
-      const sc = (t as { statusCode?: number | null }).statusCode;
-      return sc != null && TX_SUCCESS.has(sc);
-    })
-    .reduce((s, t) => s + Number(t.amount ?? 0), 0);
   const recurringAmount = Number((obligation as { recurringAmount?: number }).recurringAmount ?? 0);
-  const balance = recurringAmount - paid;
+  // Everything is shown in ₪ (the obligation at its commitment-day rate, each
+  // payment at its own day's rate); the original currency stays beside it.
+  const fig = obligationFigures(
+    {
+      recurringAmount,
+      currency: (obligation as { currency?: number }).currency,
+      exchangeRate: (obligation as { exchangeRate?: number | string | null }).exchangeRate,
+      amountIls: (obligation as { amountIls?: number | string | null }).amountIls,
+    },
+    transactions as unknown as BalanceTx[],
+  );
+  const paid = fig.paidIls; // ₪
+  const balance = fig.balanceIls; // ₪
+  const balanceOrig = fig.balanceOrig; // in the obligation's own currency (for charging)
+  // Opened straight into the charge panel (e.g. from תרומות מיוחדות): prefill the balance.
+  useEffect(() => {
+    if (startWithCharge && balanceOrig > 0) setChargeAmount((c) => c || String(Math.round(balanceOrig * 100) / 100));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // The obligation's own currency (USD hoks show $ paid/balance, not ₪).
   const oblCurrency = Number((obligation as { currency?: number }).currency ?? 1);
   // --- rich summary header values ---
@@ -173,7 +185,7 @@ export function ObligationDetailModal({
     (obligation as { category?: { category?: string } }).category?.category ??
     (((obligation as { kind?: string }).kind === "expense") ? "הוצאה" : "הכנסה");
   const paymentLabel = statusLabel(PAYMENT_METHOD, obligation.paymentMethod);
-  const remaining = numPayments === 9999 ? null : Math.max(0, recurringAmount - paid);
+  const remaining = numPayments === 9999 ? null : fig.balanceIls;
   const isDebt = obligation.paymentMethod === "cash" && remaining != null && remaining > 0;
   const isPaidUp = remaining != null && remaining <= 0;
 
@@ -496,10 +508,20 @@ export function ObligationDetailModal({
         <div>
           <div className="mb-3 flex items-center justify-between">
             <span className="text-sm text-gray-500">
-              נגבה: <b className="text-green-700">{formatCurrency(paid, oblCurrency)}</b>
+              {oblCurrency !== 1 && (
+                <>
+                  סכום: <b className="text-gray-700">{formatCurrency(fig.totalIls)}</b>{" "}
+                  <span className="text-xs text-gray-400">({formatCurrency(fig.totalOrig, oblCurrency)})</span>
+                  {" · "}
+                </>
+              )}
+              נגבה: <b className="text-green-700">{formatCurrency(paid)}</b>
               {balance > 0 && (
                 <>
-                  {" · "}יתרה: <b className="text-amber-600">{formatCurrency(balance, oblCurrency)}</b>
+                  {" · "}יתרה: <b className="text-amber-600">{formatCurrency(balance)}</b>
+                  {oblCurrency !== 1 && (
+                    <span className="text-xs text-gray-400"> ({formatCurrency(balanceOrig, oblCurrency)})</span>
+                  )}
                 </>
               )}
             </span>
@@ -509,7 +531,7 @@ export function ObligationDetailModal({
                 onClick={() =>
                   setChargeOpen((v) => {
                     const next = !v;
-                    if (next) setChargeAmount(balance > 0 ? String(balance) : "");
+                    if (next) setChargeAmount(balanceOrig > 0 ? String(Math.round(balanceOrig * 100) / 100) : "");
                     return next;
                   })
                 }
@@ -535,13 +557,13 @@ export function ObligationDetailModal({
                     value={chargeAmount}
                     onChange={(e) => setChargeAmount(e.target.value.replace(/[^\d.]/g, ""))}
                   />
-                  {balance > 0 && (
+                  {balanceOrig > 0 && (
                     <button
                       type="button"
                       className="text-xs text-brand-600 hover:underline"
-                      onClick={() => setChargeAmount(String(balance))}
+                      onClick={() => setChargeAmount(String(Math.round(balanceOrig * 100) / 100))}
                     >
-                      יתרה: {formatCurrency(balance, oblCurrency)}
+                      יתרה: {formatCurrency(balanceOrig, oblCurrency)}
                     </button>
                   )}
                 </div>

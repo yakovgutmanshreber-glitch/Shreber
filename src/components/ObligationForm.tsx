@@ -340,7 +340,7 @@ export function ObligationForm({
               contactId: base.contactId,
               source: "manual",
               amount: Number(txAmount) || Number(form.recurringAmount) || 0,
-              currency: 1,
+              currency: Number(form.currency ?? 1), // the payment is in the obligation's currency
               transactionDate: txDate || form.startDate,
               transactionType: "debit",
               chargeOptionType: form.paymentMethod,

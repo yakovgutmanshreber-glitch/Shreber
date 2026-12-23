@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api, peek } from "@/lib/client";
 import { formatCurrency, formatMoney, formatDate, currencyIso } from "@/lib/format";
+import { obligationFigures, obligationRate, txIls, type BalanceTx } from "@/lib/obligation-balance";
 import { PAYMENT_METHOD, statusLabel, KESHER_SUCCESS_CODES } from "@/lib/constants";
 import {
   Modal,
@@ -113,8 +114,9 @@ function txFailed(t: Transaction): boolean {
   if (/סירוב|נדח|נכשל|בוטל/.test(st) || /declin|fail/i.test(st)) return true;
   return t.statusCode != null && TX_FAILED_CODES.has(t.statusCode);
 }
+// ₪ value of the transactions (each at its own saved rate).
 function sum(txs: Transaction[]): number {
-  return txs.reduce((s, t) => s + Number(t.amount), 0);
+  return txs.reduce((s, t) => s + txIls(t), 0);
 }
 
 // The obligation's ₪ value for cross-currency summing (foreign → stored amountIls).
@@ -152,8 +154,8 @@ function ongoingSummaryFor(obligations: Obligation[], transactions: Transaction[
   // When all ongoing hoks share one currency, show that currency with the original
   // amounts; a mixed-currency group is summed in ₪ (via amountIls) for comparability.
   const currencies = new Set(ongoing.map((o) => o.currency));
-  const currency = currencies.size === 1 ? [...currencies][0] : 1;
-  const foreign = currency !== 1;
+  const currency = 1; // summaries are always in ₪
+  const foreign = false;
   const oAmt = (o: Obligation) => (foreign ? Number(o.recurringAmount) : oblIlsAmt(o));
   const tAmt = (t: Transaction) => (foreign ? Number(t.amount) : Number(t.amountIls ?? t.amount));
 
@@ -365,8 +367,8 @@ export default function ContactProfile({ params }: { params: Promise<{ id: strin
     // cards in that currency with the original amounts; otherwise sum in ₪ (amountIls).
     const active = contact.obligations.filter((o) => o.status !== "cancelled");
     const currencies = new Set(active.map((o) => o.currency));
-    const displayCurrency = currencies.size === 1 ? [...currencies][0] : 1;
-    const foreign = displayCurrency !== 1;
+    const displayCurrency = 1; // summaries are always in ₪
+    const foreign = false;
     const oAmt = (o: Obligation) => (foreign ? Number(o.recurringAmount) : oblIlsAmt(o));
     const tAmt = (t: Transaction) => (foreign ? Number(t.amount) : Number(t.amountIls ?? t.amount));
 
@@ -633,8 +635,15 @@ export default function ContactProfile({ params }: { params: Promise<{ id: strin
                             // נשאר = full commitment − מה שעבר. ריק כשאין סכום כולל
                             // קבוע (הוראת קבע ללא הגבלה).
                             const fullAmount = oblFullAmount(o);
-                            const remaining =
-                              fullAmount === null ? null : Math.max(0, fullAmount - sum(passedTxs));
+                            const oblRate = obligationRate(o);
+                            const fig =
+                              fullAmount === null
+                                ? null
+                                : obligationFigures(
+                                    { recurringAmount: fullAmount, currency: o.currency, exchangeRate: oblRate },
+                                    passedTxs as unknown as BalanceTx[],
+                                  );
+                            const remaining = fig ? fig.balanceIls : null; // ₪
                             const multiPayment = o.chargeType !== "onetime" && o.numPayments > 1;
                             return (
                               <tr
@@ -654,7 +663,16 @@ export default function ContactProfile({ params }: { params: Promise<{ id: strin
                                     </span>
                                   ) : (
                                     <span>
-                                      {showMoney(fullAmount, o.currency)}
+                                      {o.currency === 1 ? (
+                                        formatCurrency(fullAmount)
+                                      ) : (
+                                        <>
+                                          {formatCurrency(fig!.totalIls)}
+                                          <span className="mr-1 text-xs text-gray-400">
+                                            ({formatCurrency(fullAmount, o.currency)})
+                                          </span>
+                                        </>
+                                      )}
                                       {multiPayment && (
                                         <span className="block text-xs text-gray-400">
                                           {showMoney(oblPerPayment(o), o.currency)} × {o.numPayments}
@@ -687,7 +705,14 @@ export default function ContactProfile({ params }: { params: Promise<{ id: strin
                                   {remaining === null ? (
                                     <span className="text-gray-300">—</span>
                                   ) : (
-                                    <span className="text-amber-600">{formatCurrency(remaining, o.currency)}</span>
+                                    <span className="text-amber-600">
+                                      {formatCurrency(remaining)}
+                                      {o.currency !== 1 && fig && (
+                                        <span className="mr-1 text-xs text-gray-400">
+                                          ({formatCurrency(fig.balanceOrig, o.currency)})
+                                        </span>
+                                      )}
+                                    </span>
                                   )}
                                 </td>
                                 <td className="td">

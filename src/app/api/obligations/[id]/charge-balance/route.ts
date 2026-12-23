@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { handler, serialize, ApiError } from "@/lib/api";
 import { kesher, looksLikeCardNumber } from "@/lib/kesher/client";
+import { obligationFigures } from "@/lib/obligation-balance";
 import { convertToIls } from "@/lib/currency";
 import { z } from "zod";
 import { applyReceiptName, receiptNameFields } from "@/lib/receipt-name";
@@ -42,14 +43,26 @@ export const POST = handler(
 
     const obligation = await prisma.obligation.findUnique({
       where: { id: oblId },
-      include: { contact: true, transactions: { select: { amount: true, statusCode: true } } },
+      include: { contact: true, transactions: { select: { amount: true, currency: true, amountIls: true, statusCode: true } } },
     });
     if (!obligation) throw new ApiError("התחייבות לא נמצאה", 404);
 
-    const paid = obligation.transactions
-      .filter((t) => t.statusCode != null && TX_SUCCESS.has(t.statusCode))
-      .reduce((s, t) => s + Number(t.amount), 0);
-    const balance = Number(obligation.recurringAmount) - paid;
+    // Balance in the obligation's own currency (payments in other currencies are
+    // converted by their saved ₪ value).
+    const balance = obligationFigures(
+      {
+        recurringAmount: Number(obligation.recurringAmount),
+        currency: obligation.currency,
+        exchangeRate: obligation.exchangeRate ? Number(obligation.exchangeRate) : null,
+        amountIls: obligation.amountIls ? Number(obligation.amountIls) : null,
+      },
+      obligation.transactions.map((t) => ({
+        amount: Number(t.amount),
+        currency: t.currency,
+        amountIls: t.amountIls ? Number(t.amountIls) : null,
+        statusCode: t.statusCode,
+      })),
+    ).balanceOrig;
     const chargeAmount = input.amount ?? balance;
     if (chargeAmount <= 0) throw new ApiError("אין יתרה לחיוב", 400);
 
