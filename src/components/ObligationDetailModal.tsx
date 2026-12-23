@@ -90,6 +90,34 @@ export function ObligationDetailModal({
     }
   }
 
+  // Manual re-assignment of a payment that came straight from Kesher.
+  const [reassign, setReassign] = useState<{
+    txId: number;
+    total: number;
+    debts: { id: number; label: string; balance: number }[];
+  } | null>(null);
+  async function openReassign(txId: number) {
+    try {
+      const r = await api<{ total: number; debts: { id: number; label: string; balance: number }[] }>(
+        `/api/transactions/${txId}/reassign`,
+      );
+      if (r.debts.length === 0) return alert("אין לתורם חובות פתוחים לשייך אליהם");
+      setReassign({ txId, ...r });
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "שגיאה");
+    }
+  }
+  async function doReassign(targetId: number) {
+    if (!reassign) return;
+    try {
+      await api(`/api/transactions/${reassign.txId}/reassign`, { method: "POST", body: { targetObligationId: targetId } });
+      setReassign(null);
+      onChanged();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "שגיאה");
+    }
+  }
+
   async function deleteTransaction(id: number) {
     if (!(await deleteTransactionEverywhere(id))) return;
     onChanged();
@@ -234,6 +262,33 @@ export function ObligationDetailModal({
 
   return (
     <div>
+      {reassign && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onClick={() => setReassign(null)}>
+          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <h3 className="mb-1 text-base font-bold">שנה שיוך תשלום</h3>
+            <p className="mb-3 text-sm text-gray-500">
+              התשלום ({formatCurrency(reassign.total)}) יכסה קודם את החוב שתבחר, והיתרה תתחלק על שאר החובות מהישן לחדש.
+            </p>
+            <div className="max-h-72 space-y-2 overflow-auto">
+              {reassign.debts.map((d) => (
+                <button
+                  key={d.id}
+                  className="flex w-full items-center justify-between rounded-xl border border-gray-200 px-3 py-2 text-right text-sm hover:border-brand-400 hover:bg-brand-50"
+                  onClick={() => doReassign(d.id)}
+                >
+                  <span>{d.label}</span>
+                  <span className="text-gray-500">חוב {formatCurrency(d.balance)}</span>
+                </button>
+              ))}
+            </div>
+            <div className="mt-3 text-left">
+              <button className="btn-secondary" onClick={() => setReassign(null)}>
+                ביטול
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {/* מטופל toggle + delete + change card */}
       <div className="mb-3 flex items-center justify-between gap-2">
         <div className="flex flex-wrap gap-2">
@@ -688,7 +743,19 @@ export function ObligationDetailModal({
                       <td className="td text-left">
                         {t.source === "api" ? (
                           // Kesher-sourced transactions are read-only (§8.3).
-                          (t as { kesherNumTransaction?: string | null }).kesherNumTransaction ? (
+                          (t as { kesherNumTransaction?: string | null }).kesherNumTransaction ||
+                          (t.comment ?? "").startsWith("חלק מעסקת קשר") ? (
+                            <>
+                            {((t.comment ?? "").startsWith("חלק מעסקת קשר") ||
+                              (String((obligation as { comment?: string | null }).comment ?? "").startsWith("התקבל מקשר") &&
+                                !(obligation as { categoryId?: number | null }).categoryId)) && (
+                              <button
+                                className="ml-3 text-sm text-brand-600 hover:underline"
+                                onClick={() => openReassign(t.id!)}
+                              >
+                                שנה שיוך
+                              </button>
+                            )}
                             <ConfirmButton
                               className="text-sm text-red-600 hover:underline"
                               message="לבטל את החיוב בקשר ולמחוק את העסקה?"
@@ -696,6 +763,7 @@ export function ObligationDetailModal({
                             >
                               ביטול
                             </ConfirmButton>
+                            </>
                           ) : (
                             <span className="whitespace-nowrap text-xs text-gray-400" title="עסקת קשר — לקריאה בלבד">
                               🔒 קשר

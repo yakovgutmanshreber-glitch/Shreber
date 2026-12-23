@@ -15,7 +15,48 @@ const PAID = new Set([0, 4, 11, 22]);
  * Debts = the contact's one-time, manual (no Kesher reference), not-cancelled ₪
  * obligations that still have a balance. Never throws — a webhook must not fail.
  */
-export async function allocateKesherPayment(txId: number): Promise<void> {
+export interface OpenDebt {
+  id: number;
+  balance: number; // ₪, as it stands now
+  label: string;
+  createdAt: Date;
+}
+
+/** The contact's open debts (see above), oldest first. */
+export async function openDebts(contactId: number, excludeId?: number): Promise<OpenDebt[]> {
+  const candidates = await prisma.obligation.findMany({
+    where: {
+      contactId,
+      ...(excludeId ? { id: { not: excludeId } } : {}),
+      chargeType: "onetime",
+      currency: 1,
+      kesherObligationReference: null,
+      status: { notIn: ["cancelled"] },
+    },
+    include: {
+      category: { select: { category: true } },
+      transactions: { select: { amount: true, currency: true, amountIls: true, statusCode: true } },
+    },
+    orderBy: { createdAt: "asc" },
+  });
+  const out: OpenDebt[] = [];
+  for (const d of candidates) {
+    const fig = obligationFigures(
+      {
+        recurringAmount: Number(d.recurringAmount),
+        currency: d.currency,
+        exchangeRate: d.exchangeRate as unknown as number | null,
+        amountIls: d.amountIls as unknown as number | null,
+      },
+      d.transactions as unknown as BalanceTx[],
+    );
+    const bal = Math.round(fig.balanceIls * 100) / 100;
+    if (bal > 0) out.push({ id: d.id, balance: bal, label: d.category?.category ?? d.comment ?? `התחייבות ${d.id}`, createdAt: d.createdAt });
+  }
+  return out;
+}
+
+export async function allocateKesherPayment(txId: number, priorityId?: number): Promise<void> {
   try {
     const tx = await prisma.transaction.findUnique({ where: { id: txId }, include: { obligation: true } });
     const shell = tx?.obligation;
@@ -28,35 +69,17 @@ export async function allocateKesherPayment(txId: number): Promise<void> {
     const total = Number(tx.amountIls ?? tx.amount);
     if (!(total > 0)) return;
 
-    const candidates = await prisma.obligation.findMany({
-      where: {
-        contactId: shell.contactId,
-        id: { not: shell.id },
-        chargeType: "onetime",
-        currency: 1,
-        kesherObligationReference: null,
-        status: { notIn: ["cancelled"] },
-      },
-      include: { transactions: { select: { amount: true, currency: true, amountIls: true, statusCode: true } } },
-      orderBy: { createdAt: "asc" },
-    });
+    let debts = await openDebts(shell.contactId, shell.id);
+    if (priorityId) {
+      // The chosen debt is covered first, the rest follow oldest-first.
+      debts = [...debts.filter((d) => d.id === priorityId), ...debts.filter((d) => d.id !== priorityId)];
+    }
 
     let left = total;
     const parts: { obligationId: number; amount: number }[] = [];
-    for (const d of candidates) {
+    for (const d of debts) {
       if (left <= 0.004) break;
-      const fig = obligationFigures(
-        {
-          recurringAmount: Number(d.recurringAmount),
-          currency: d.currency,
-          exchangeRate: d.exchangeRate as unknown as number | null,
-          amountIls: d.amountIls as unknown as number | null,
-        },
-        d.transactions as unknown as BalanceTx[],
-      );
-      const bal = Math.round(fig.balanceIls * 100) / 100;
-      if (bal <= 0) continue;
-      const apply = Math.min(bal, left);
+      const apply = Math.min(d.balance, left);
       parts.push({ obligationId: d.id, amount: Math.round(apply * 100) / 100 });
       left = Math.round((left - apply) * 100) / 100;
     }
@@ -108,4 +131,77 @@ export async function allocateKesherPayment(txId: number): Promise<void> {
   } catch (e) {
     console.error("allocateKesherPayment failed", e);
   }
+}
+
+/** All the rows of one payment (the Kesher transaction + the local parts). */
+export async function paymentGroup(txId: number) {
+  const picked = await prisma.transaction.findUnique({ where: { id: txId } });
+  if (!picked) return null;
+  const rows = picked.comment?.startsWith(SPLIT_PREFIX)
+    ? await prisma.transaction.findMany({ where: { comment: picked.comment } })
+    : [picked];
+  const kesherTx = rows.find((t) => t.kesherNumTransaction) ?? null;
+  const total = rows.reduce((sum, t) => sum + Number(t.amountIls ?? t.amount), 0);
+  return { rows, kesherTx, total: Math.round(total * 100) / 100 };
+}
+
+/**
+ * Manual re-assignment: put the payment back together, then cover the chosen
+ * debt first (the rest follow oldest-first). Returns an error message or null.
+ */
+export async function reassignPayment(txId: number, targetId: number): Promise<string | null> {
+  const g = await paymentGroup(txId);
+  if (!g || !g.kesherTx) return "זו לא עסקה שהגיעה מקשר";
+  const k = g.kesherTx;
+  if (k.transactionType !== "debit" || k.currency !== 1) return "אפשר לשנות שיוך רק לתשלום בשקלים";
+  if (k.statusCode == null || !PAID.has(k.statusCode)) return "העסקה לא עברה בהצלחה";
+  const contactId = k.contactId ?? g.rows.find((r) => r.contactId)?.contactId ?? null;
+  if (!contactId) return "העסקה לא משויכת לאיש קשר";
+
+  // A holder ("shell") for the payment: reuse the one a leftover sits on, or make one.
+  let shellId: number | null = null;
+  for (const r of g.rows) {
+    if (!r.obligationId) continue;
+    const o = await prisma.obligation.findUnique({ where: { id: r.obligationId } });
+    if (o && !o.categoryId && String(o.comment ?? "").startsWith("התקבל מקשר")) {
+      shellId = o.id;
+      break;
+    }
+  }
+  const debtsNow = await openDebts(contactId);
+  const own = new Map<number, number>();
+  for (const r of g.rows) if (r.obligationId && r.obligationId !== shellId) own.set(r.obligationId, (own.get(r.obligationId) ?? 0) + Number(r.amountIls ?? r.amount));
+  const eligible = new Set<number>([...debtsNow.map((d) => d.id), ...own.keys()]);
+  if (!eligible.has(targetId)) return "החוב שנבחר אינו פתוח";
+
+  if (!shellId) {
+    const shell = await prisma.obligation.create({
+      data: {
+        kind: k.kind,
+        contactId,
+        kesherObligationReference: k.kesherObligationReference,
+        chargeType: "onetime",
+        recurringAmount: g.total,
+        currency: 1,
+        numPayments: 1,
+        startDate: k.transactionDate,
+        status: "finished",
+        paymentMethod: k.chargeOptionType,
+        payerName: k.payerName,
+        payerPhone: k.payerPhone,
+        comment: "התקבל מקשר (Webhook)",
+      },
+    });
+    shellId = shell.id;
+  }
+  // Put the payment back together on the holder…
+  await prisma.transaction.deleteMany({ where: { id: { in: g.rows.filter((r) => r.id !== k.id).map((r) => r.id) } } });
+  await prisma.transaction.update({
+    where: { id: k.id },
+    data: { obligationId: shellId, amount: g.total, amountIls: g.total, comment: null },
+  });
+  await prisma.obligation.update({ where: { id: shellId }, data: { recurringAmount: g.total } });
+  // …and split it again, this time with the chosen debt first.
+  await allocateKesherPayment(k.id, targetId);
+  return null;
 }
