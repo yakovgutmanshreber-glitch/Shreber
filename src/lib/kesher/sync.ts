@@ -250,6 +250,7 @@ export async function importTransactions(
               contactId,
               kesherObligationReference: oblRef,
               recurringAmount: Number(r.Total ?? 0) / 100, // report Total is agorot
+              comment: transactionTypeToEnum(r.TransactionType) === "credit" ? "זיכוי מקשר" : undefined,
               numPayments: Number(r.NumPayments ?? 9999),
               startDate: new Date(),
               status: "active",

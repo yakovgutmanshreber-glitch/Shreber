@@ -142,6 +142,7 @@ export async function POST(req: Request) {
         // payload is for a charge WE made (stored locally on one of our
         // obligations) don't create a second, category-less obligation for it.
         const ref = toStr(pick(obl, "ObligationReference"));
+        if (isCreditPayload(txn)) flat.__credit = true;
         const known = ref ? await prisma.obligation.findUnique({ where: { kesherObligationReference: ref }, select: { id: true } }) : null;
         const ownTx = !known && txn ? await findOurTransaction(toStr(pick(txn, "NumTransaction")), toStr(pick(txn, "UniqNum", "uniq_num"))) : null;
         if (ownTx?.obligationId && ref) {
@@ -347,7 +348,7 @@ async function upsertObligation(body: Record<string, unknown>): Promise<"process
         payerName: payerName(body),
         payerPhone: payerPhone(body),
         projectName: projectName(body),
-        comment: "התקבל מקשר (Webhook)",
+        comment: body.__credit === true ? CREDIT_COMMENT : "התקבל מקשר (Webhook)",
       },
     });
     return "processed";
@@ -374,6 +375,13 @@ async function upsertObligation(body: Record<string, unknown>): Promise<"process
     },
   });
   return "processed";
+}
+
+const CREDIT_COMMENT = "זיכוי מקשר (Webhook)";
+function isCreditPayload(t: Record<string, unknown> | undefined | null): boolean {
+  if (!t) return false;
+  const v = String(pick(t, "TransactionType", "transaction_type") ?? "");
+  return v.includes("זכות") || v.includes("זיכוי") || v.toLowerCase() === "credit";
 }
 
 async function findOurTransaction(numTransaction?: string | null, uniqNum?: string | null) {
@@ -499,6 +507,16 @@ async function upsertTransaction(body: Record<string, unknown>): Promise<"proces
     }
   } else {
     await prisma.transaction.create({ data });
+  }
+
+  // A credit (זיכוי) whose obligation was created from the webhook: label it.
+  if (
+    data.transactionType === "credit" &&
+    obligation &&
+    !obligation.categoryId &&
+    String(obligation.comment ?? "").startsWith("התקבל מקשר")
+  ) {
+    await prisma.obligation.update({ where: { id: obligation.id }, data: { comment: CREDIT_COMMENT } });
   }
 
   // If this payload carries a card Token (e.g. from the hosted payment page),

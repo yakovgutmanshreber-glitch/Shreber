@@ -648,11 +648,18 @@ export default function ContactProfile({ params }: { params: Promise<{ id: strin
                             return (
                               <tr
                                 key={o.id}
-                                className="cursor-pointer hover:bg-gray-50"
+                                className={`cursor-pointer hover:bg-gray-50 ${
+                                  (o as { comment?: string | null }).comment?.startsWith("זיכוי") ? "bg-emerald-50/70" : ""
+                                }`}
                                 onClick={() => setOpenOblId(o.id)}
                               >
                                 <td className="td num text-gray-500">
                                   {o.kesherObligationReference ?? <span className="text-gray-400">ידני</span>}
+                                  {(o as { comment?: string | null }).comment?.startsWith("זיכוי") && (
+                                    <span className="mr-2 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-700">
+                                      זיכוי
+                                    </span>
+                                  )}
                                 </td>
                                 <td className="td">
                                   {fullAmount === null ? (
