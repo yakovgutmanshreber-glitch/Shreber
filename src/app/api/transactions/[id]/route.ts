@@ -44,10 +44,12 @@ export const DELETE = handler(async (req, ctx) => {
     } else {
       const r = await kesher.cancelTranByNumTransaction(num);
       if (!r.ok) {
-        throw new ApiError(
-          `לא ניתן לבטל בקשר (${r.message ?? "ייתכן שהעסקה כבר הועברה"}). אפשר לזכות את הלקוח במקום.`,
-          409,
-        );
+        const why = r.message ?? "שגיאה לא ידועה";
+        // Offer a refund only when Kesher says the charge already went through.
+        if (/הועבר|הוטס|שודר|נשלח לסליקה|עבר סליקה|transmitted|already/i.test(why)) {
+          throw new ApiError(`לא ניתן לבטל בקשר (${why}). אפשר לזכות את הלקוח במקום.`, 409);
+        }
+        throw new ApiError(`הביטול בקשר נכשל: ${why}. העסקה לא נמחקה. ייתכן שחסרה הרשאת ביטול למשתמש ה-API בקשר.`, 502);
       }
     }
   }
