@@ -43,8 +43,8 @@ export function buildStatementTable(rows: StatementRow[], fmt: Fmt): string {
     .map(
       (r) => `<tr>
         <td style="${td}">${esc(r.category)}</td>
-        <td style="${td}text-align:center;color:#059669;font-weight:700;">${fmt(r.paid)}</td>
         <td style="${td}text-align:center;color:#475569;">${fmt(r.committed)}</td>
+        <td style="${td}text-align:center;color:#059669;font-weight:700;">${fmt(r.paid)}</td>
         <td style="${td}text-align:center;color:${r.remaining > 0 ? "#dc2626" : "#94a3b8"};">${r.remaining > 0 ? fmt(r.remaining) : "✓"}</td>
       </tr>`,
     )
@@ -53,8 +53,8 @@ export function buildStatementTable(rows: StatementRow[], fmt: Fmt): string {
     <thead>
       <tr style="background:#f1f5f9;">
         <th style="${td}text-align:right;">קטגוריה</th>
-        <th style="${td}">שולם</th>
         <th style="${td}">התחייבות</th>
+        <th style="${td}">שולם</th>
         <th style="${td}">נשאר</th>
       </tr>
     </thead>
@@ -62,8 +62,8 @@ export function buildStatementTable(rows: StatementRow[], fmt: Fmt): string {
     <tfoot>
       <tr style="background:#f8fafc;font-weight:800;">
         <td style="${td}">סה"כ</td>
-        <td style="${td}text-align:center;color:#059669;">${fmt(totalPaid)}</td>
         <td style="${td}"></td>
+        <td style="${td}text-align:center;color:#059669;">${fmt(totalPaid)}</td>
         <td style="${td}text-align:center;color:${totalRemaining > 0 ? "#dc2626" : "#94a3b8"};">${totalRemaining > 0 ? fmt(totalRemaining) : "✓"}</td>
       </tr>
     </tfoot>

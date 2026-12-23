@@ -664,11 +664,7 @@ export default function ContactProfile({ params }: { params: Promise<{ id: strin
                               >
                                 <td className="td num text-gray-500">
                                   {o.kesherObligationReference ?? <span className="text-gray-400">ידני</span>}
-                                  {isCreditObl(o as { comment?: string | null }, txs) && (
-                                    <span className="mr-2 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-700">
-                                      זיכוי
-                                    </span>
-                                  )}
+
                                 </td>
                                 <td className="td">
                                   {fullAmount === null ? (
@@ -742,6 +738,11 @@ export default function ContactProfile({ params }: { params: Promise<{ id: strin
                                     <span className="badge bg-red-100 text-red-700">חוב</span>
                                   ) : (
                                     <ObligationStatusBadge status={o.status} />
+                                  )}
+                                  {isCreditObl(o as { comment?: string | null }, txs) && (
+                                    <span className="mr-2 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-700">
+                                      זיכוי
+                                    </span>
                                   )}
                                 </td>
                                 <td className="td text-left text-brand-600">‹</td>
@@ -1032,7 +1033,7 @@ export default function ContactProfile({ params }: { params: Promise<{ id: strin
         />
       </Modal>
 
-      <Modal open={statementOpen} onClose={() => setStatementOpen(false)} title="📄 דוח תשלומים" wide>
+      <Modal open={statementOpen} onClose={() => setStatementOpen(false)} title="📄 דוח תשלומים" wide xwide>
         <StatementForm
           contactId={contact.id}
           email={contact.email ?? ""}
@@ -1512,6 +1513,16 @@ function StatementForm({
       .catch(() => {});
   }, []);
 
+  const previewRef = useRef<HTMLDivElement>(null);
+  function printPreview() {
+    const w = window.open("", "_blank", "width=900,height=700");
+    if (!w) return alert("החלון נחסם. אפשר חלונות קופצים כדי להדפיס.");
+    w.document.write(`<!doctype html><html dir="rtl" lang="he"><head><meta charset="utf-8"><title>דוח תשלומים</title></head><body>${previewRef.current?.innerHTML ?? ""}</body></html>`);
+    w.document.close();
+    w.focus();
+    setTimeout(() => w.print(), 250);
+  }
+
   const tableHtml = buildStatementTable(rows, (n) => formatCurrency(n));
   const html = renderStatement(template, {
     name: contactName,
@@ -1528,7 +1539,8 @@ function StatementForm({
     try {
       await api(`/api/contacts/${contactId}/email`, {
         method: "POST",
-        body: { to, subject: "דוח תשלומים", html },
+        // The preview is editable: send exactly what is on screen.
+        body: { to, subject: "דוח תשלומים", html: previewRef.current?.innerHTML || html },
       });
       setSent(true);
       setTimeout(onDone, 900);
@@ -1568,12 +1580,21 @@ function StatementForm({
           <button type="button" className="btn-primary" onClick={send} disabled={sending || !to.trim()}>
             {sending ? "שולח…" : "📄 שלח דוח"}
           </button>
+          <button type="button" className="btn-secondary" onClick={printPreview}>
+            🖨 הדפס
+          </button>
         </div>
       </div>
       <div>
-        <label className="label">תצוגה מקדימה</label>
-        <div className="overflow-auto rounded-xl border border-slate-200" style={{ maxHeight: "60vh" }}>
-          <div dangerouslySetInnerHTML={{ __html: html }} />
+        <label className="label">תצוגה מקדימה — אפשר ללחוץ ולערוך את הטקסט והשורות לפני שליחה או הדפסה</label>
+        <div className="overflow-x-auto rounded-xl border border-slate-200">
+          <div
+            ref={previewRef}
+            contentEditable
+            suppressContentEditableWarning
+            className="outline-none focus:ring-2 focus:ring-brand-200"
+            dangerouslySetInnerHTML={{ __html: html }}
+          />
         </div>
       </div>
     </div>
