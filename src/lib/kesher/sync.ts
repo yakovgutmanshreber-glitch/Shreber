@@ -225,6 +225,17 @@ export async function importTransactions(
     if (ownTx?.obligationId) {
       obligationId = ownTx.obligationId;
       kind = (ownTx.obligation?.kind as "income" | "expense") ?? "income";
+      // Give our obligation Kesher's reference (only if it has none and the
+      // reference is not used elsewhere).
+      if (oblRef && oblRef !== "0") {
+        const taken = await prisma.obligation.findUnique({ where: { kesherObligationReference: oblRef }, select: { id: true } });
+        if (!taken) {
+          await prisma.obligation.updateMany({
+            where: { id: ownTx.obligationId, kesherObligationReference: null },
+            data: { kesherObligationReference: oblRef },
+          });
+        }
+      }
     } else if (oblRef && oblRef !== "0") {
       if (obligationCache.has(oblRef)) {
         const o = obligationCache.get(oblRef)!;

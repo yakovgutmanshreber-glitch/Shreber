@@ -144,7 +144,18 @@ export async function POST(req: Request) {
         const ref = toStr(pick(obl, "ObligationReference"));
         const known = ref ? await prisma.obligation.findUnique({ where: { kesherObligationReference: ref }, select: { id: true } }) : null;
         const ownTx = !known && txn ? await findOurTransaction(toStr(pick(txn, "NumTransaction")), toStr(pick(txn, "UniqNum", "uniq_num"))) : null;
-        if (!ownTx?.obligationId) mark(await upsertObligation(flat));
+        if (ownTx?.obligationId && ref) {
+          // Our own charge: put Kesher's reference on OUR obligation (it keeps its
+          // category), then sync it like any Kesher obligation. Never overwrite a
+          // reference the obligation already has.
+          await prisma.obligation.updateMany({
+            where: { id: ownTx.obligationId, kesherObligationReference: null },
+            data: { kesherObligationReference: ref },
+          });
+          mark(await upsertObligation(flat));
+        } else {
+          mark(await upsertObligation(flat));
+        }
       }
       // A real charge (Kesher's monthly hok debit, success or סירוב).
       if (txn && pick(txn, "NumTransaction")) {
