@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { handler, serialize, ApiError } from "@/lib/api";
 import { transactionSchema } from "@/lib/schemas";
-import { kesher } from "@/lib/kesher/client";
+import { kesher, KesherConfigError } from "@/lib/kesher/client";
 import { SPLIT_PREFIX } from "@/lib/payment-allocation";
 
 async function getId(ctx: { params: Promise<Record<string, string>> }) {
@@ -58,7 +58,19 @@ export const DELETE = handler(async (req, ctx) => {
       const r = await kesher.creditTransaction({ numTransaction: num });
       if (!r.ok) throw new ApiError(`הזיכוי בקשר נכשל: ${r.message ?? "שגיאה"}. העסקה לא נמחקה.`, 502);
     } else {
-      const r = await kesher.cancelTranByNumTransaction(num);
+      let r;
+      try {
+        r = await kesher.cancelTranByNumTransaction(num);
+      } catch (e) {
+        // No cancel apiKey yet: a refund (credit) needs none, so offer it instead.
+        if (e instanceof KesherConfigError) {
+          throw new ApiError(
+            "ביטול לפני שידור דורש מפתח apiKey שעדיין לא הוגדר. אפשר לזכות את הלקוח במקום (זיכוי מלא).",
+            409,
+          );
+        }
+        throw e;
+      }
       if (!r.ok) {
         const raw = JSON.stringify(r.raw ?? {}).replace(/"(password|userName)"\s*:\s*"[^"]*"/gi, "").slice(0, 300);
         const why = r.message ?? `תשובת קשר (קוד ${r.code ?? "ללא"}): ${raw}`;
