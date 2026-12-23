@@ -44,7 +44,8 @@ export const DELETE = handler(async (req, ctx) => {
     } else {
       const r = await kesher.cancelTranByNumTransaction(num);
       if (!r.ok) {
-        const why = r.message ?? "שגיאה לא ידועה";
+        const raw = JSON.stringify(r.raw ?? {}).replace(/"(password|userName)"\s*:\s*"[^"]*"/gi, "").slice(0, 300);
+        const why = r.message ?? `תשובת קשר (קוד ${r.code ?? "ללא"}): ${raw}`;
         // Offer a refund only when Kesher says the charge already went through.
         if (/הועבר|הוטס|שודר|נשלח לסליקה|עבר סליקה|transmitted|already/i.test(why)) {
           throw new ApiError(`לא ניתן לבטל בקשר (${why}). אפשר לזכות את הלקוח במקום.`, 409);
