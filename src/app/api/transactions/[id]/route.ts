@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { handler, serialize, ApiError } from "@/lib/api";
 import { transactionSchema } from "@/lib/schemas";
 import { kesher } from "@/lib/kesher/client";
+import { SPLIT_PREFIX } from "@/lib/payment-allocation";
 
 async function getId(ctx: { params: Promise<Record<string, string>> }) {
   const { id } = await ctx.params;
@@ -31,8 +32,23 @@ export const DELETE = handler(async (req, ctx) => {
   const url = new URL(req.url);
   const refund = url.searchParams.get("refund") === "1";
   const localOnly = url.searchParams.get("localOnly") === "1";
-  const tx = await prisma.transaction.findUnique({ where: { id } });
-  if (!tx) throw new ApiError("עסקה לא נמצאה", 404);
+  const picked = await prisma.transaction.findUnique({ where: { id } });
+  if (!picked) throw new ApiError("עסקה לא נמצאה", 404);
+
+  // A payment that was split over several debts is one Kesher transaction: acting
+  // on any part acts on the whole (after the user confirms the total).
+  let siblings = [picked];
+  if (picked.comment?.startsWith(SPLIT_PREFIX)) {
+    siblings = await prisma.transaction.findMany({ where: { comment: picked.comment } });
+    if (url.searchParams.get("splitConfirm") !== "1") {
+      const total = siblings.reduce((sum, t) => sum + Number(t.amountIls ?? t.amount), 0);
+      throw new ApiError(
+        `זו עסקה מפוצלת: הלקוח שילם בקשר ${Math.round(total * 100) / 100} ₪ בעסקה אחת שחולקה ל-${siblings.length} חלקים. הפעולה תבטל או תזכה את כל הסכום, ותמחק את כל החלקים והחובות יחזרו להיות פתוחים.`,
+        409,
+      );
+    }
+  }
+  const tx = siblings.find((t) => t.kesherNumTransaction) ?? picked;
 
   const inKesher =
     !localOnly && tx.source === "api" && !!tx.kesherNumTransaction && tx.statusCode !== 22; // 22 = already refunded/cancelled marker
@@ -54,6 +70,19 @@ export const DELETE = handler(async (req, ctx) => {
       }
     }
   }
-  await prisma.transaction.delete({ where: { id } });
+  const ids = siblings.map((t) => t.id);
+  const oblIds = [...new Set(siblings.map((t) => t.obligationId).filter((x): x is number => x != null))];
+  await prisma.transaction.deleteMany({ where: { id: { in: ids } } });
+  if (siblings.length > 1) {
+    // Drop the leftover "received from Kesher" row if it is now empty.
+    for (const oid of oblIds) {
+      const o = await prisma.obligation.findUnique({ where: { id: oid }, select: { comment: true, categoryId: true } });
+      if (o && !o.categoryId && String(o.comment ?? "").startsWith("התקבל מקשר")) {
+        if ((await prisma.transaction.count({ where: { obligationId: oid } })) === 0) {
+          await prisma.obligation.delete({ where: { id: oid } }).catch(() => {});
+        }
+      }
+    }
+  }
   return { ok: true };
 });
