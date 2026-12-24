@@ -20,7 +20,8 @@ const METHODS: Record<string, { label: string; kind: "cash" | "check" | "bank" |
   "4": { label: "כרטיס אשראי שמור", kind: "credit" },
 };
 
-const say = (t: string) => `t-${t.replace(/[=&,]/g, " ")}`;
+// Yemot's text-to-speech / command parser is fragile: keep only Hebrew letters, digits, spaces and dots.
+const say = (t: string) => `t-${t.replace(/[^\u05D0-\u05EA0-9 .]/g, " ").replace(/\s+/g, " ").trim()}`;
 const reply = (body: string) =>
   new Response(body, { headers: { "Content-Type": "text/plain; charset=utf-8" } });
 const finish = (msg: string) => reply(`id_list_message=${say(msg)}&go_to_folder=/`);
@@ -48,10 +49,13 @@ export async function GET(req: Request) {
     const donorDigits = normalizePhone(q.get("donor"));
     if (!donorDigits) return ask("הקש את מספר הטלפון של התורם, ובסיום סולמית", "donor", 10, 9, "Digits");
     // Phones are stored in many shapes (055-1234567, +972…, spaces), so compare normalized digits.
-    const phones = await prisma.contact.findMany({ select: { id: true, phone: true, phone2: true } });
-    const tail = (x: string | null) => normalizePhone(x)?.slice(-9) ?? null; // also matches numbers saved without the leading 0
     const want = donorDigits.slice(-9);
-    const hit = phones.find((c) => tail(c.phone) === want || tail(c.phone2) === want);
+    const found = await prisma.$queryRaw<{ id: number }[]>`
+      SELECT id FROM "Contact"
+      WHERE right(regexp_replace(coalesce(phone, ''), '\D', '', 'g'), 9) = ${want}
+         OR right(regexp_replace(coalesce(phone2, ''), '\D', '', 'g'), 9) = ${want}
+      LIMIT 1`;
+    const hit = found[0];
     const contact = hit
       ? await prisma.contact.findUnique({
           where: { id: hit.id },
