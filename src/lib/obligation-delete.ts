@@ -39,19 +39,21 @@ export async function deleteObligationCascade(
       try {
         const r = await kesher.cancelTranByNumTransaction(num);
         if (r.ok) done = true;
-        else why = r.message ?? "שגיאה";
+        else {
+          // Keep Kesher's own words (and code) so the failure can be diagnosed.
+          const raw = JSON.stringify(r.raw ?? {})
+            .replace(/"(password|userName|apiKey)"\s*:\s*"[^"]*"/gi, "")
+            .slice(0, 300);
+          why = r.message ?? `תשובת קשר (קוד ${r.code ?? "ללא"}): ${raw}`;
+        }
       } catch (e) {
         why = e instanceof KesherConfigError ? "ביטול לפני שידור דורש מפתח שעדיין לא הוגדר" : e instanceof Error ? e.message : "שגיאה";
       }
       if (!done) {
         if (!refund) {
-          const already = ALREADY.test(why) || why.includes("מפתח");
-          throw new ApiError(
-            already
-              ? `לא ניתן לבטל בקשר עסקה ${num} (${why}). אפשר לזכות את הלקוח במקום.`
-              : `הביטול בקשר נכשל: ${why}. ההתחייבות לא נמחקה.`,
-            already ? 409 : 502,
-          );
+          // Whatever the reason, offer a refund (it needs no apiKey); the user decides.
+          void ALREADY;
+          throw new ApiError(`לא ניתן לבטל בקשר את עסקה ${num} (${why}). אפשר לזכות את הלקוח במקום.`, 409);
         }
         const c = await kesher.creditTransaction({ numTransaction: num });
         if (!c.ok) throw new ApiError(`הזיכוי בקשר נכשל: ${c.message ?? "שגיאה"}. ההתחייבות לא נמחקה.`, 502);
