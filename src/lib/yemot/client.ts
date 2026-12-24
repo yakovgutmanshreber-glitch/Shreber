@@ -109,3 +109,36 @@ export async function downloadRecording(name: string, path = recordingsPath()): 
   const url = `${BASE}/DownloadFile?${new URLSearchParams({ token, path: `ivr2:/${path}/${name}` })}`;
   return fetch(url, { signal: AbortSignal.timeout(60_000) });
 }
+
+export interface YemotExtensionInfo {
+  name: string;
+  kind: string; // DIR / FILE …
+  type: string | null; // ext.ini "type=" (e.g. record, menu, routing…)
+  title: string | null;
+  folderMove: string | null;
+}
+
+/** Read-only overview of the line: every top-level folder (extension) with its ext.ini type/title. */
+export async function listExtensions(): Promise<YemotExtensionInfo[]> {
+  const res = await call("GetIVR2Dir", { path: "ivr2:/" });
+  if (res.responseStatus !== "OK") throw new Error(res.message ?? "שליפת השלוחות מימות נכשלה");
+  const dirs = ((res.dirs as Record<string, unknown>[] | undefined) ?? []).map((d) => ({ name: String(d.name ?? d), kind: "DIR" }));
+  const files = ((res.files as Record<string, unknown>[] | undefined) ?? []).map((f) => ({ name: String(f.name), kind: String(f.fileType ?? "FILE") }));
+  const token = await getToken();
+  const pick = (ini: string, key: string) => ini.match(new RegExp(`^\\s*${key}\\s*=\\s*(.*)$`, "mi"))?.[1]?.trim() || null;
+  const out: YemotExtensionInfo[] = [];
+  for (const d of dirs.slice(0, 60)) {
+    let ini = "";
+    try {
+      const r = await fetch(`${BASE}/DownloadFile?${new URLSearchParams({ token, path: `ivr2:/${d.name}/ext.ini` })}`, {
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (r.ok) ini = await r.text();
+    } catch {
+      /* ignore */
+    }
+    out.push({ name: d.name, kind: d.kind, type: pick(ini, "type"), title: pick(ini, "title") ?? pick(ini, "name"), folderMove: pick(ini, "folder_move") });
+  }
+  void files;
+  return out;
+}
