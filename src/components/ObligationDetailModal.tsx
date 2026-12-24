@@ -156,6 +156,7 @@ export function ObligationDetailModal({
   // Read-only: ask Kesher whether it knows this hok's reference.
   const [check, setCheck] = useState<{
     reference: string;
+    summary: Record<string, string | null> | null;
     ok: boolean;
     code: number | string | null;
     message: string | null;
@@ -300,6 +301,17 @@ export function ObligationDetailModal({
             <p className={`mb-2 text-sm font-semibold ${check.mentionsReference ? "text-emerald-700" : "text-amber-700"}`}>
               {check.mentionsReference ? "✓ קשר מכירה את האסמכתא הזו" : "קשר לא החזירה את האסמכתא הזו בתשובה"}
             </p>
+            {check.summary && (
+              <div className="mb-3 grid grid-cols-2 gap-x-4 gap-y-1 rounded-lg bg-gray-50 p-3 text-sm">
+                <div>סטטוס: <b>{check.summary.status ?? "—"}</b> ({check.summary.statusId ?? "—"})</div>
+                <div>סכום: <b>{check.summary.sum ?? "—"}</b></div>
+                <div>יום חיוב: <b>{check.summary.day ?? "—"}</b></div>
+                <div>תשלומים: <b>{check.summary.payments ?? "—"}</b> (עברו {check.summary.passed ?? "0"})</div>
+                <div>התחלה: <b>{check.summary.startDate ?? "—"}</b></div>
+                <div>סיום: <b>{check.summary.endDate ?? "—"}</b></div>
+                <div className="col-span-2">הערה: {check.summary.comment ?? "—"}</div>
+              </div>
+            )}
             <p className="mb-2 text-xs text-gray-500">
               קוד: {String(check.code ?? "—")} {check.message ? `· ${check.message}` : ""}
             </p>
