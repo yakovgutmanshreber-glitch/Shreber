@@ -15,7 +15,7 @@ export const maxDuration = 60;
 
 const METHODS: Record<string, { label: string; kind: "cash" | "check" | "bank" | "credit" }> = {
   "1": { label: "מזומן", kind: "cash" },
-  "2": { label: "צק", kind: "check" },
+  "2": { label: "שיק", kind: "check" },
   "3": { label: "העברה בנקאית", kind: "bank" },
   "4": { label: "כרטיס אשראי שמור", kind: "credit" },
 };
@@ -26,7 +26,7 @@ const reply = (body: string) =>
   new Response(body, { headers: { "Content-Type": "text/plain; charset=utf-8" } });
 const finish = (msg: string) => reply(`id_list_message=${say(msg)}&go_to_folder=/`);
 // "Digits" reads a typed value digit by digit (phone numbers); "Number" reads it as one number (amounts).
-const ask = (prompt: string, name: string, max: number, min = 1, type: "Number" | "Digits" = "Number") =>
+const ask = (prompt: string, name: string, max: number, min = 1, type: "Number" | "Digits" | "No" = "Number") =>
   reply(`read=${say(prompt)}=${name},no,${max},${min},10,${type},no,no,no`);
 
 function allowedCaller(phone: string | null): boolean {
@@ -76,7 +76,7 @@ export async function GET(req: Request) {
     const card = contact.creditCards.find((c) => c.token && !looksLikeCardNumber(c.token));
     if (!m || (m.kind === "credit" && !card)) {
       const cardOpt = card ? " לכרטיס אשראי שמור הקש 4." : "";
-      return ask(`למזומן הקש 1, לצק הקש 2, להעברה בנקאית הקש 3.${cardOpt}`, "method", 1);
+      return ask(`למזומן הקש 1, לשיק הקש 2, להעברה בנקאית הקש 3.${cardOpt}`, "method", 1, 1, "No");
     }
 
     // 4) confirm
@@ -87,6 +87,8 @@ export async function GET(req: Request) {
         `${amount} שקלים, ${m.label}, ${donorName}. לאישור הקש 1, לביטול הקש 2`,
         "confirm",
         1,
+        1,
+        "No",
       );
     }
 
