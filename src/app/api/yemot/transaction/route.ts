@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { kesher } from "@/lib/kesher/client";
+import { kesher, looksLikeCardNumber } from "@/lib/kesher/client";
 import { normalizePhone } from "@/lib/yemot/sync";
 import { convertToIls } from "@/lib/currency";
 
@@ -73,7 +73,7 @@ export async function GET(req: Request) {
 
     // 3) method
     const m = METHODS[q.get("method") ?? ""];
-    const card = contact.creditCards.find((c) => c.token && !/^\d{12,19}$/.test(c.token));
+    const card = contact.creditCards.find((c) => c.token && !looksLikeCardNumber(c.token));
     if (!m || (m.kind === "credit" && !card)) {
       const cardOpt = card ? " לכרטיס אשראי שמור הקש 4." : "";
       return ask(`למזומן הקש 1, לצק הקש 2, להעברה בנקאית הקש 3.${cardOpt}`, "method", 1);
