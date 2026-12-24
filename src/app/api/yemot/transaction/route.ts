@@ -1,0 +1,156 @@
+import { prisma } from "@/lib/prisma";
+import { kesher } from "@/lib/kesher/client";
+import { normalizePhone } from "@/lib/yemot/sync";
+import { convertToIls } from "@/lib/currency";
+
+// Phone-entered transactions: a Yemot HaMashiach "api" extension calls this URL
+// after every keypress; we answer with the next Yemot command. Stateless: every
+// call carries all values collected so far (donor, amount, method, confirm).
+//
+// Protection: the extension must send the shared secret (api_add_0=key=…) and the
+// caller's number must be in YEMOT_TX_PHONES. Card numbers are NEVER typed on the
+// phone — option 4 charges the donor's already-saved card token.
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+const METHODS: Record<string, { label: string; kind: "cash" | "check" | "bank" | "credit" }> = {
+  "1": { label: "מזומן", kind: "cash" },
+  "2": { label: "צק", kind: "check" },
+  "3": { label: "העברה בנקאית", kind: "bank" },
+  "4": { label: "כרטיס אשראי שמור", kind: "credit" },
+};
+
+const say = (t: string) => `t-${t.replace(/[=&,]/g, " ")}`;
+const reply = (body: string) =>
+  new Response(body, { headers: { "Content-Type": "text/plain; charset=utf-8" } });
+const finish = (msg: string) => reply(`id_list_message=${say(msg)}&go_to_folder=/`);
+const ask = (prompt: string, name: string, max: number, min = 1) =>
+  reply(`read=${say(prompt)}=${name},no,${max},${min},10,Number,no,no,no`);
+
+function allowedCaller(phone: string | null): boolean {
+  const list = (process.env.YEMOT_TX_PHONES ?? "")
+    .split(",")
+    .map((p) => normalizePhone(p.trim()))
+    .filter(Boolean);
+  const n = normalizePhone(phone);
+  return !!n && list.includes(n);
+}
+
+export async function GET(req: Request) {
+  const q = new URL(req.url).searchParams;
+  const secret = process.env.YEMOT_TX_KEY;
+  if (!secret || q.get("key") !== secret) return finish("השלוחה אינה מורשית");
+  if (!allowedCaller(q.get("ApiPhone"))) return finish("המספר שלך אינו מורשה לבצע פעולה זו");
+
+  try {
+    // 1) donor by phone
+    const donorDigits = normalizePhone(q.get("donor"));
+    if (!donorDigits) return ask("הקש את מספר הטלפון של התורם, ובסיום סולמית", "donor", 10, 9);
+    const contacts = await prisma.contact.findMany({
+      where: { OR: [{ phone: { contains: donorDigits.slice(-9) } }, { phone2: { contains: donorDigits.slice(-9) } }] },
+      include: { creditCards: { orderBy: [{ isDefault: "desc" }, { id: "asc" }] } },
+      take: 3,
+    });
+    const contact = contacts.find(
+      (c) => normalizePhone(c.phone) === donorDigits || normalizePhone(c.phone2) === donorDigits,
+    );
+    if (!contact) return ask("התורם לא נמצא. הקש שוב את מספר הטלפון, ובסיום סולמית", "donor", 10, 9);
+    const donorName = [contact.firstName, contact.lastName].filter(Boolean).join(" ") || "התורם";
+
+    // 2) amount (whole shekels)
+    const amount = Number(q.get("amount"));
+    if (!q.get("amount") || !Number.isInteger(amount) || amount <= 0 || amount > 99999) {
+      return ask(`נמצא ${donorName}. הקש את הסכום בשקלים, ובסיום סולמית`, "amount", 5);
+    }
+
+    // 3) method
+    const m = METHODS[q.get("method") ?? ""];
+    const card = contact.creditCards.find((c) => c.token && !/^\d{12,19}$/.test(c.token));
+    if (!m || (m.kind === "credit" && !card)) {
+      const cardOpt = card ? " לכרטיס אשראי שמור הקש 4." : "";
+      return ask(`למזומן הקש 1, לצק הקש 2, להעברה בנקאית הקש 3.${cardOpt}`, "method", 1);
+    }
+
+    // 4) confirm
+    const confirm = q.get("confirm");
+    if (confirm === "2") return finish("הפעולה בוטלה");
+    if (confirm !== "1") {
+      return ask(
+        `${amount} שקלים, ${m.label}, ${donorName}. לאישור הקש 1, לביטול הקש 2`,
+        "confirm",
+        1,
+      );
+    }
+
+    // 5) execute (idempotent per call id)
+    const callId = (q.get("ApiCallId") ?? q.get("ApiYFCallId") ?? `${Date.now()}`).replace(/\W/g, "");
+    const uniqNum = `Y${callId}`.slice(0, 19);
+    if (await prisma.transaction.findFirst({ where: { uniqNum } })) return finish("הפעולה כבר נרשמה");
+
+    let kesherNum: string | undefined;
+    let authNum: string | undefined;
+    if (m.kind === "credit" && card) {
+      const res = await kesher.sendTransaction({
+        amount,
+        currency: 1,
+        uniqNum,
+        token: card.token,
+        cardExpiry: card.expiry ?? undefined,
+        comment: "חיוב טלפוני",
+        firstName: contact.firstName ?? undefined,
+        lastName: contact.lastName ?? undefined,
+        tz: contact.tz ?? undefined,
+        phone: contact.phone ?? undefined,
+        mail: contact.email ?? undefined,
+      } as Parameters<typeof kesher.sendTransaction>[0]);
+      const d = (res.data ?? res.raw ?? {}) as Record<string, unknown>;
+      kesherNum = d.NumTransaction != null ? String(d.NumTransaction) : undefined;
+      authNum = (d.AuthNum ?? d.OKNum ?? d.AuthCode) != null ? String(d.AuthNum ?? d.OKNum ?? d.AuthCode) : undefined;
+      if (!res.ok || (!res.mock && !authNum)) return finish("החיוב נדחה. לא נרשם דבר");
+    }
+
+    const fx = await convertToIls(amount, 1);
+    const obligation = await prisma.obligation.create({
+      data: {
+        kind: "income",
+        contactId: contact.id,
+        chargeType: "onetime",
+        recurringAmount: amount,
+        currency: 1,
+        exchangeRate: fx.exchangeRate,
+        amountIls: fx.amountIls,
+        numPayments: 1,
+        startDate: new Date(),
+        status: "active",
+        paymentMethod: m.kind,
+        comment: "הוקלד בטלפון",
+      },
+    });
+    await prisma.transaction.create({
+      data: {
+        obligationId: obligation.id,
+        contactId: contact.id,
+        source: m.kind === "credit" ? "api" : "manual",
+        kesherNumTransaction: kesherNum ?? null,
+        uniqNum,
+        amount,
+        currency: 1,
+        exchangeRate: fx.exchangeRate,
+        amountIls: fx.amountIls,
+        transactionDate: new Date(),
+        transactionType: "debit",
+        chargeOptionType: m.kind === "credit" ? "credit" : m.kind,
+        statusCode: 4,
+        statusText: m.kind === "credit" ? "עבר בהצלחה" : "נרשם בטלפון",
+        cardLast4: m.kind === "credit" ? card?.last4 ?? undefined : undefined,
+        cardExpiry: m.kind === "credit" ? card?.expiry ?? undefined : undefined,
+        authNum,
+        comment: `הוקלד בטלפון מ-${normalizePhone(q.get("ApiPhone")) ?? ""}`,
+        kind: "income",
+      },
+    });
+    return finish(`נרשמו ${amount} שקלים מאת ${donorName}. תודה`);
+  } catch {
+    return finish("אירעה שגיאה. לא נרשם דבר. נסה שוב");
+  }
+}
