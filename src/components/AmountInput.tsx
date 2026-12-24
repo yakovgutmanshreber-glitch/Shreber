@@ -7,7 +7,7 @@ type Props = Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChan
   onChange: (n: number) => void;
 };
 
-// Numeric amount field that starts EMPTY (placeholder "0") instead of showing a
+// Numeric amount field that starts EMPTY (placeholder "סכום") instead of showing a
 // real "0" you have to delete first. Keeps its own text while typing, so "0." and
 // "0.5" can be typed; the numeric value (0 when empty) is passed up on every change.
 export function AmountInput({ value, onChange, className, ...rest }: Props) {
@@ -22,7 +22,7 @@ export function AmountInput({ value, onChange, className, ...rest }: Props) {
       {...rest}
       type="number"
       step={rest.step ?? "0.01"}
-      placeholder={rest.placeholder ?? "0"}
+      placeholder={rest.placeholder ?? "סכום"}
       className={className}
       value={text}
       onChange={(e) => {
