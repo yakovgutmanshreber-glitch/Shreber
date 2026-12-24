@@ -183,6 +183,25 @@ export const POST = handler(
       },
     });
 
+    // A commitment / special donation recorded with amount 0 takes the amount that
+    // was actually charged (so the row no longer shows 0).
+    try {
+      const oblAmount = Number(obligation.recurringAmount);
+      const newAmount = oblAmount > 0 ? oblAmount : chargeAmount;
+      if (oblAmount <= 0) {
+        await prisma.obligation.update({
+          where: { id: oblId },
+          data: { recurringAmount: chargeAmount, exchangeRate: txFx.exchangeRate, amountIls: txFx.amountIls },
+        });
+      }
+      await prisma.specialDonation.updateMany({
+        where: { obligationId: oblId, amount: { lte: 0 } },
+        data: { amount: newAmount },
+      });
+    } catch (e) {
+      console.error("zero-amount update failed", e);
+    }
+
     return serialize({
       ok: true,
       transaction,
