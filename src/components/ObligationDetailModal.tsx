@@ -645,7 +645,13 @@ export function ObligationDetailModal({
                   {" · "}
                 </>
               )}
-              נגבה: <b className="text-green-700">{formatCurrency(paid)}</b>
+              {paid > 0 ? (
+                <>
+                  נגבה: <b className="text-green-700">{formatCurrency(paid)}</b>
+                </>
+              ) : (
+                <span className="text-gray-400">עדיין לא נגבה</span>
+              )}
               {balance > 0 && (
                 <>
                   {" · "}יתרה: <b className="text-amber-600">{formatCurrency(balance)}</b>
@@ -734,7 +740,7 @@ export function ObligationDetailModal({
                     ))}
                   </select>
                   <button className="btn-danger !py-1.5 text-xs" onClick={chargeBalance} disabled={chargeBusy}>
-                    {chargeBusy ? "מחייב…" : `חייב ${formatCurrency(Number(chargeAmount) || 0, oblCurrency)}`}
+                    {chargeBusy ? "מחייב…" : (Number(chargeAmount) > 0 ? `חייב ${formatCurrency(Number(chargeAmount), oblCurrency)}` : "חייב")}
                   </button>
                 </div>
               ) : (
@@ -779,7 +785,7 @@ export function ObligationDetailModal({
                     שמור כרטיס לאיש הקשר לשימוש הבא
                   </label>
                   <button className="btn-danger !py-1.5 text-xs" onClick={chargeBalance} disabled={chargeBusy}>
-                    {chargeBusy ? "מחייב…" : `חייב ${formatCurrency(Number(chargeAmount) || 0, oblCurrency)}`}
+                    {chargeBusy ? "מחייב…" : (Number(chargeAmount) > 0 ? `חייב ${formatCurrency(Number(chargeAmount), oblCurrency)}` : "חייב")}
                   </button>
                 </div>
               )}
