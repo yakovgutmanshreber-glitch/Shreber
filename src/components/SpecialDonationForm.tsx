@@ -54,7 +54,7 @@ export function SpecialDonationForm({
 }) {
   const [form, setForm] = useState({
     contactId: record?.contactId ?? ("" as number | ""),
-    categoryId: record?.categoryId ?? defaultGilyonId ?? ("" as number | ""),
+    categoryId: record?.categoryId ?? ("" as number | ""),
     occasion: record?.occasion ?? "",
     amount: record?.amount ?? 0,
     currency: record?.currency ?? 1,
@@ -91,7 +91,7 @@ export function SpecialDonationForm({
     e.preventDefault();
     setError(null);
     if (!form.contactId) return setError("יש לבחור איש קשר");
-    if (!form.categoryId) return setError("יש לבחור גיליון");
+    if (!form.categoryId) return setError("יש לבחור קטגוריה");
     setSaving(true);
     try {
       const body = { ...form, contactId: Number(form.contactId), categoryId: Number(form.categoryId) };
@@ -109,14 +109,14 @@ export function SpecialDonationForm({
     <form onSubmit={submit} className="space-y-4">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label className="label">גיליון *</label>
+          <label className="label">קטגוריה *</label>
           <select
             className="input"
             value={form.categoryId}
             onChange={(e) => set("categoryId", e.target.value ? Number(e.target.value) : "")}
             required
           >
-            <option value="">— בחר גיליון —</option>
+            <option value="">— בחר קטגוריה —</option>
             {gilyonot.map((g) => (
               <option key={g.id} value={g.id}>
                 {g.category}
