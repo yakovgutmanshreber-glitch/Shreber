@@ -30,6 +30,18 @@ interface ContactSummary {
   hasHok: boolean;
   communications: { date: string; note: string }[];
 }
+// Highest number first (…400, 399, …); names without a number keep their order, after the numbered ones.
+function byNumberDesc<T extends { category: string }>(list: T[]): T[] {
+  const num = (x: T) => {
+    const m = x.category.match(/\d+/);
+    return m ? Number(m[0]) : null;
+  };
+  return list
+    .map((x, i) => ({ x, i, n: num(x) }))
+    .sort((a, b) => (a.n != null && b.n != null ? b.n - a.n || a.i - b.i : a.n != null ? -1 : b.n != null ? 1 : a.i - b.i))
+    .map((o) => o.x);
+}
+
 interface Gilyon {
   id: number;
   category: string;
@@ -74,7 +86,7 @@ export default function SpecialDonationsPage() {
   // Seed from the last fetch so returning to this tab shows data instantly.
   const cached = peek<SDData>("/api/special-donations");
   const [records, setRecords] = useState<Row[]>(cached?.records ?? []);
-  const [gilyonot, setGilyonot] = useState<Gilyon[]>(cached?.gilyonot ?? []);
+  const [gilyonot, setGilyonot] = useState<Gilyon[]>(byNumberDesc(cached?.gilyonot ?? []));
   const [latestGilyonId, setLatestGilyonId] = useState<number | null>(cached?.latestGilyonId ?? null);
   const [contacts, setContacts] = useState<ContactLite[]>(() => peek<ContactLite[]>("/api/contacts") ?? []);
   const [loading, setLoading] = useState(!cached);
@@ -97,7 +109,7 @@ export default function SpecialDonationsPage() {
       api<ListOption[]>("/api/list-options"),
     ]);
     setRecords(data.records);
-    setGilyonot(data.gilyonot);
+    setGilyonot(byNumberDesc(data.gilyonot));
     setLatestGilyonId(data.latestGilyonId);
     setSummaries(data.contactSummaries ?? {});
     setContacts(cts);
@@ -237,24 +249,12 @@ export default function SpecialDonationsPage() {
   const shown = (filterGilyon ? groups.filter((g) => String(g.id) === filterGilyon) : groups)
     .map((g) => (onlyInGilyon ? { ...g, rows: g.rows.filter((r) => r.inGilyon) } : g))
     .filter((g) => g.rows.length > 0);
-  const latestName = gilyonot.find((g) => g.id === latestGilyonId)?.category;
 
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold">תרומות מיוחדות</h1>
-          <p className="text-sm text-gray-400">
-            {latestName ? (
-              <>
-                גיליון אחרון:{" "}
-                <span className="font-semibold text-brand-700">{latestName}</span> — כברירת מחדל
-                רשומה חדשה משויכת אליו
-              </>
-            ) : (
-              <>אין עדיין גליונות — צור קטגוריה עם קטגוריה ראשית &quot;גיליון&quot; בעמוד קטגוריות</>
-            )}
-          </p>
         </div>
         <div className="flex items-center gap-2">
           {groups.length > 0 && (
@@ -588,7 +588,7 @@ function CategoryPicker({
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
-  const current = items.find((i) => i.id === value)?.name ?? "כל הגליונות";
+  const current = items.find((i) => i.id === value)?.name ?? "כל הקטגוריות";
   const hits = items.filter((i) => i.name.includes(q.trim()));
   const pick = (v: string) => {
     onChange(v);
@@ -620,7 +620,7 @@ function CategoryPicker({
             />
             <div className="max-h-64 overflow-y-auto overscroll-contain">
               <button type="button" className="block w-full rounded px-3 py-2 text-right text-sm hover:bg-gray-50" onClick={() => pick("")}>
-                כל הגליונות
+                כל הקטגוריות
               </button>
               {hits.map((i) => (
                 <button
