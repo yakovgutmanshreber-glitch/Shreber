@@ -47,14 +47,17 @@ export async function GET(req: Request) {
     // 1) donor by phone
     const donorDigits = normalizePhone(q.get("donor"));
     if (!donorDigits) return ask("הקש את מספר הטלפון של התורם, ובסיום סולמית", "donor", 10, 9, "Digits");
-    const contacts = await prisma.contact.findMany({
-      where: { OR: [{ phone: { contains: donorDigits.slice(-9) } }, { phone2: { contains: donorDigits.slice(-9) } }] },
-      include: { creditCards: { orderBy: [{ isDefault: "desc" }, { id: "asc" }] } },
-      take: 3,
-    });
-    const contact = contacts.find(
-      (c) => normalizePhone(c.phone) === donorDigits || normalizePhone(c.phone2) === donorDigits,
-    );
+    // Phones are stored in many shapes (055-1234567, +972…, spaces), so compare normalized digits.
+    const phones = await prisma.contact.findMany({ select: { id: true, phone: true, phone2: true } });
+    const tail = (x: string | null) => normalizePhone(x)?.slice(-9) ?? null; // also matches numbers saved without the leading 0
+    const want = donorDigits.slice(-9);
+    const hit = phones.find((c) => tail(c.phone) === want || tail(c.phone2) === want);
+    const contact = hit
+      ? await prisma.contact.findUnique({
+          where: { id: hit.id },
+          include: { creditCards: { orderBy: [{ isDefault: "desc" }, { id: "asc" }] } },
+        })
+      : null;
     if (!contact) return ask("התורם לא נמצא. הקש שוב את מספר הטלפון, ובסיום סולמית", "donor", 10, 9, "Digits");
     const donorName = [contact.firstName, contact.lastName].filter(Boolean).join(" ") || "התורם";
 
