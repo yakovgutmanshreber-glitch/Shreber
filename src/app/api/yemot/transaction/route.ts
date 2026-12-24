@@ -52,8 +52,8 @@ export async function GET(req: Request) {
     const want = donorDigits.slice(-9);
     const found = await prisma.$queryRaw<{ id: number }[]>`
       SELECT id FROM "Contact"
-      WHERE right(regexp_replace(coalesce(phone, ''), '\D', '', 'g'), 9) = ${want}
-         OR right(regexp_replace(coalesce(phone2, ''), '\D', '', 'g'), 9) = ${want}
+      WHERE right(regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g'), 9) = ${want}
+         OR right(regexp_replace(coalesce(phone2, ''), '[^0-9]', '', 'g'), 9) = ${want}
       LIMIT 1`;
     const hit = found[0];
     const contact = hit
