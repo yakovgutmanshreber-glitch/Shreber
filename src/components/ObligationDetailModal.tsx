@@ -153,6 +153,27 @@ export function ObligationDetailModal({
   const [ccard, setCcard] = useState({ cardNumber: "", expiry: "", cvv: "", holderName: "" });
   const [cardBusy, setCardBusy] = useState(false);
   const [cardError, setCardError] = useState<string | null>(null);
+  // Read-only: ask Kesher whether it knows this hok's reference.
+  const [check, setCheck] = useState<{
+    reference: string;
+    ok: boolean;
+    code: number | string | null;
+    message: string | null;
+    mentionsReference: boolean;
+    raw: string;
+  } | null>(null);
+  const [checkBusy, setCheckBusy] = useState(false);
+  async function checkInKesher() {
+    setCheckBusy(true);
+    try {
+      setCheck(await api(`/api/obligations/${obligation.id}/kesher-check`));
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "שגיאה");
+    } finally {
+      setCheckBusy(false);
+    }
+  }
+
   async function submitChangeCard() {
     setCardBusy(true);
     setCardError(null);
@@ -272,6 +293,28 @@ export function ObligationDetailModal({
 
   return (
     <div>
+      {check && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onClick={() => setCheck(null)}>
+          <div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <h3 className="mb-2 text-base font-bold">בדיקה בקשר — אסמכתא {check.reference}</h3>
+            <p className={`mb-2 text-sm font-semibold ${check.mentionsReference ? "text-emerald-700" : "text-amber-700"}`}>
+              {check.mentionsReference ? "✓ קשר מכירה את האסמכתא הזו" : "קשר לא החזירה את האסמכתא הזו בתשובה"}
+            </p>
+            <p className="mb-2 text-xs text-gray-500">
+              קוד: {String(check.code ?? "—")} {check.message ? `· ${check.message}` : ""}
+            </p>
+            <div className="mb-1 text-xs text-gray-500">התשובה של קשר (בלי פרטי גישה):</div>
+            <pre dir="ltr" className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-gray-50 p-2 text-xs">
+              {check.raw}
+            </pre>
+            <div className="mt-3 text-left">
+              <button className="btn-secondary" onClick={() => setCheck(null)}>
+                סגור
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {reassign && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onClick={() => setReassign(null)}>
           <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
@@ -316,6 +359,16 @@ export function ObligationDetailModal({
               className="rounded-full border border-brand-200 bg-white px-4 py-1.5 text-sm font-medium text-brand-600 hover:bg-brand-50"
             >
               💳 החלף כרטיס
+            </button>
+          )}
+          {isKesher && (
+            <button
+              type="button"
+              onClick={checkInKesher}
+              disabled={checkBusy}
+              className="rounded-full border border-gray-200 bg-white px-4 py-1.5 text-sm font-medium text-gray-600 hover:bg-gray-50"
+            >
+              {checkBusy ? "בודק…" : "🔎 בדוק בקשר"}
             </button>
           )}
           {oblContactId != null && (
