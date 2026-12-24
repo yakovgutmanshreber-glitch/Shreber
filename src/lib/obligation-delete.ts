@@ -6,6 +6,11 @@ import { KesherConfigError } from "@/lib/kesher/client";
 import { SPLIT_PREFIX } from "@/lib/payment-allocation";
 
 const PAID = new Set([0, 4, 11]);
+/** A charge from before today (Israel time) has already been transmitted to the card company overnight. */
+export function transmittedAlready(d: Date | string): boolean {
+  const day = (x: Date) => x.toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" });
+  return day(new Date(d)) < day(new Date());
+}
 const ALREADY = /הועבר|הוטס|שודר|נשלח לסליקה|עבר סליקה|transmitted|already/i;
 
 // Deletes an obligation locally. If Kesher owns the hok, cancel it there FIRST
@@ -36,7 +41,15 @@ export async function deleteObligationCascade(
       const num = t.kesherNumTransaction as string;
       let done = false;
       let why = "";
+      const past = transmittedAlready(t.transactionDate);
+      if (past && !refund) {
+        throw new ApiError(
+          `עסקה ${num} כבר שודרה לחברת האשראי, ולכן אי אפשר לבטל אותה אלא רק לזכות. אפשר לזכות את הלקוח במקום.`,
+          409,
+        );
+      }
       try {
+        if (past) throw new Error("already transmitted");
         const r = await kesher.cancelTranByNumTransaction(num);
         if (r.ok) done = true;
         else {

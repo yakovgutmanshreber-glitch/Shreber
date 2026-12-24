@@ -3,6 +3,7 @@ import { handler, serialize, ApiError } from "@/lib/api";
 import { transactionSchema } from "@/lib/schemas";
 import { kesher, KesherConfigError } from "@/lib/kesher/client";
 import { SPLIT_PREFIX } from "@/lib/payment-allocation";
+import { transmittedAlready } from "@/lib/obligation-delete";
 
 async function getId(ctx: { params: Promise<Record<string, string>> }) {
   const { id } = await ctx.params;
@@ -57,6 +58,12 @@ export const DELETE = handler(async (req, ctx) => {
     if (refund) {
       const r = await kesher.creditTransaction({ numTransaction: num });
       if (!r.ok) throw new ApiError(`הזיכוי בקשר נכשל: ${r.message ?? "שגיאה"}. העסקה לא נמחקה.`, 502);
+    } else if (transmittedAlready(tx.transactionDate)) {
+      // Charged on an earlier day → already transmitted: only a refund is possible.
+      throw new ApiError(
+        "העסקה כבר שודרה לחברת האשראי, ולכן אי אפשר לבטל אותה אלא רק לזכות. אפשר לזכות את הלקוח במקום.",
+        409,
+      );
     } else {
       let r;
       try {
