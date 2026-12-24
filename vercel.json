@@ -1,3 +1,4 @@
 {
+  "regions": ["dub1"],
   "crons": [{ "path": "/api/cron/currency", "schedule": "0 5 * * *" }]
 }
