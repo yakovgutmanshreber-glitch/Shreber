@@ -163,7 +163,7 @@ export default function SpecialDonationsPage() {
   // Which records to print: any combination of the three groups (a row is printed if
   // it matches ANY ticked group).
   // The options open as a dropdown under the print button (fixed at its position).
-  const [printFor, setPrintFor] = useState<{ id: number; name: string; rows: Row[]; top: number; left: number } | null>(null);
+  const [printFor, setPrintFor] = useState<{ id: number; name: string; rows: Row[]; top: number; left: number; mode?: "email" } | null>(null);
   const [printCats, setPrintCats] = useState<number[]>([]);
   useEffect(() => {
     if (!printFor) return;
@@ -187,10 +187,60 @@ export default function SpecialDonationsPage() {
   const printRows = () => groups.filter((g) => printCats.includes(g.id)).flatMap((g) => g.rows);
   const printNames = () => groups.filter((g) => printCats.includes(g.id)).map((g) => g.name).join(", ");
 
+  const escHtml = (s: string) =>
+    String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c] as string));
+
+  // The participants table as an email body (inline styles — mail clients ignore <style>).
+  function gilyonEmailHtml(g: { name: string; rows: Row[] }): string | null {
+    const parts = printMatches(g.rows);
+    if (parts.length === 0) return null;
+    const total = sumLabel(parts);
+    const cell = "border:1px solid #d0d0d0;padding:8px 10px;text-align:right;font-size:14px;";
+    const body = parts
+      .map(
+        (r) =>
+          `<tr><td style="${cell}">${escHtml(fullName(r.contact))}</td><td style="${cell}">${escHtml(
+            r.occasion ?? "",
+          )}</td><td style="${cell}">${escHtml(r.donationType ?? "")}</td><td style="${cell}white-space:nowrap">${formatCurrency(
+            r.amount,
+            r.currency,
+          )}</td></tr>`,
+      )
+      .join("");
+    const th = `${cell}background:#f2f2f2;font-weight:bold;`;
+    return `<div dir="rtl" style="font-family:Arial,sans-serif;color:#1a1a1a">
+      <h2 style="text-align:center;margin:0 0 4px">גיליון: ${escHtml(g.name)}</h2>
+      <p style="text-align:center;color:#666;margin:0 0 16px;font-size:14px">${parts.length} רשומות · סה"כ ${total}</p>
+      <table style="width:100%;border-collapse:collapse">
+        <thead><tr><th style="${th}">שם</th><th style="${th}">לרגל</th><th style="${th}">סוג</th><th style="${th}">סכום</th></tr></thead>
+        <tbody>${body}</tbody>
+        <tfoot><tr><td colspan="3" style="${cell}font-weight:bold;background:#fafafa">סה"כ</td><td style="${cell}font-weight:bold;background:#fafafa;white-space:nowrap">${total}</td></tr></tfoot>
+      </table></div>`;
+  }
+
+  const [emailTo, setEmailTo] = usePersistedState("sd:emailTo", "");
+  const [emailBusy, setEmailBusy] = useState(false);
+  async function emailGilyon(g: { name: string; rows: Row[] }) {
+    const html = gilyonEmailHtml(g);
+    if (!html) return alert("אין רשומות שמתאימות לבחירה.");
+    setEmailBusy(true);
+    try {
+      await api("/api/special-donations/email", {
+        method: "POST",
+        body: { to: emailTo.trim(), subject: `גיליון: ${g.name}`, html },
+      });
+      alert(emailTo.trim() ? `נשלח אל ${emailTo.trim()}` : "נשלח אליך במייל");
+      setPrintFor(null);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "השליחה נכשלה");
+    } finally {
+      setEmailBusy(false);
+    }
+  }
+
   // Print the chosen participants of a gilyon.
   function printGilyon(g: { name: string; rows: Row[] }) {
-    const esc = (s: string) =>
-      String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c] as string));
+    const esc = escHtml;
     const parts = printMatches(g.rows);
     if (parts.length === 0) return alert("אין רשומות שמתאימות לבחירה.");
     const total = sumLabel(parts);
@@ -359,10 +409,25 @@ export default function SpecialDonationsPage() {
                       e.stopPropagation();
                       const r = e.currentTarget.getBoundingClientRect();
                       setPrintCats([g.id]);
-                      setPrintFor(printFor?.name === g.name ? null : { ...g, top: r.bottom + 6, left: r.left });
+                      setPrintFor(printFor?.name === g.name && !printFor.mode ? null : { ...g, top: r.bottom + 6, left: r.left });
                     }}
                   >
                     🖨 הדפס משתתפים
+                  </button>
+                  <button
+                    className="btn-secondary !py-1.5 text-xs"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const r = e.currentTarget.getBoundingClientRect();
+                      setPrintCats([g.id]);
+                      setPrintFor(
+                        printFor?.name === g.name && printFor.mode === "email"
+                          ? null
+                          : { ...g, top: r.bottom + 6, left: r.left, mode: "email" },
+                      );
+                    }}
+                  >
+                    ✉ שלח במייל
                   </button>
                 </div>
               </div>
@@ -523,7 +588,7 @@ export default function SpecialDonationsPage() {
             className="fixed z-50 w-72 rounded-xl border border-gray-200 bg-white p-4 shadow-xl"
             style={{ top: printFor.top, left: Math.max(8, Math.min(printFor.left, window.innerWidth - 296)) }}
           >
-            <p className="mb-2 text-sm font-semibold text-gray-700">הדפסה — {printFor.name}</p>
+            <p className="mb-2 text-sm font-semibold text-gray-700">{printFor.mode === "email" ? "שליחה במייל" : "הדפסה"} — {printFor.name}</p>
             {groups.length > 1 && (
               <div className="mb-3 max-h-40 space-y-1 overflow-y-auto border-b border-gray-100 pb-2">
                 <p className="text-xs font-medium text-gray-500">קטגוריות להדפסה</p>
@@ -560,8 +625,27 @@ export default function SpecialDonationsPage() {
               ))}
             </div>
             <p className="mt-3 text-xs text-gray-500">
-              יודפסו <b>{printMatches(printRows()).length}</b> מתוך {printRows().length} רשומות
+              {printFor.mode === "email" ? "יישלחו" : "יודפסו"} <b>{printMatches(printRows()).length}</b> מתוך {printRows().length} רשומות
             </p>
+            {printFor.mode === "email" ? (
+              <>
+                <input
+                  type="email"
+                  dir="ltr"
+                  className="input mt-3 w-full text-sm"
+                  placeholder="כתובת מייל (ריק = אליי)"
+                  value={emailTo}
+                  onChange={(e) => setEmailTo(e.target.value)}
+                />
+                <button
+                  className="btn-primary mt-2 w-full"
+                  disabled={emailBusy || printMatches(printRows()).length === 0}
+                  onClick={() => emailGilyon({ name: printNames(), rows: printRows() })}
+                >
+                  {emailBusy ? "שולח…" : "✉ שלח"}
+                </button>
+              </>
+            ) : (
             <button
               className="btn-primary mt-3 w-full"
               disabled={printMatches(printRows()).length === 0}
@@ -572,6 +656,7 @@ export default function SpecialDonationsPage() {
             >
               🖨 הדפס
             </button>
+            )}
           </div>
         </>
       )}
