@@ -96,6 +96,8 @@ export default function SpecialDonationsPage() {
   const [editing, setEditing] = useState<Row | null>(null);
   const [preselectGilyon, setPreselectGilyon] = useState<number | null>(null); // gilyon for a new record
   const [filterGilyon, setFilterGilyon] = usePersistedState("sd:filterGilyon", ""); // "" = all
+  // Which category groups are expanded (default: all collapsed).
+  const [expanded, setExpanded] = usePersistedState<number[]>("sd:expanded", []);
   const [onlyInGilyon, setOnlyInGilyon] = usePersistedState("sd:onlyInGilyon", false); // only records that entered the gilyon
   const [options, setOptions] = useState<ListOption[]>(() => peek<ListOption[]>("/api/list-options") ?? []);
   const [summaries, setSummaries] = useState<Record<number, ContactSummary>>(cached?.contactSummaries ?? {});
@@ -323,10 +325,24 @@ export default function SpecialDonationsPage() {
         <EmptyState message="אין עדיין תרומות מיוחדות. הוסף רשומה ראשונה." />
       ) : (
         <div className="space-y-4">
-          {shown.map((g) => (
+          <div className="flex gap-3 text-xs">
+            <button className="text-brand-600 hover:underline" onClick={() => setExpanded(shown.map((g) => g.id))}>
+              פתח הכל
+            </button>
+            <button className="text-brand-600 hover:underline" onClick={() => setExpanded([])}>
+              כווץ הכל
+            </button>
+          </div>
+          {shown.map((g) => {
+            const isOpen = !!filterGilyon || expanded.includes(g.id);
+            return (
             <div key={g.id} className="card overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-2 bg-gray-50 px-4 py-3">
+              <div
+                className="flex cursor-pointer flex-wrap items-center justify-between gap-2 bg-gray-50 px-4 py-3"
+                onClick={() => setExpanded((e) => (e.includes(g.id) ? e.filter((x) => x !== g.id) : [...e, g.id]))}
+              >
                 <span className="font-bold text-gray-800">
+                  <span className="ml-2 text-xs text-gray-400">{isOpen ? "▾" : "◂"}</span>
                   {g.name}
                   <span className="mr-2 text-xs font-normal text-gray-400">({g.rows.length})</span>
                 </span>
@@ -340,6 +356,7 @@ export default function SpecialDonationsPage() {
                   <button
                     className="btn-secondary !py-1.5 text-xs"
                     onClick={(e) => {
+                      e.stopPropagation();
                       const r = e.currentTarget.getBoundingClientRect();
                       setPrintCats([g.id]);
                       setPrintFor(printFor?.name === g.name ? null : { ...g, top: r.bottom + 6, left: r.left });
@@ -349,6 +366,7 @@ export default function SpecialDonationsPage() {
                   </button>
                 </div>
               </div>
+              {isOpen && (
               <div className="overflow-x-auto border-t border-gray-200">
                 <table className="w-full">
                   <thead className="border-b border-gray-200">
@@ -464,8 +482,10 @@ export default function SpecialDonationsPage() {
                   </tbody>
                 </table>
               </div>
+              )}
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
