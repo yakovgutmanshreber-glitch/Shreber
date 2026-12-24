@@ -182,6 +182,8 @@ function ongoingSummaryFor(obligations: Obligation[], transactions: Transaction[
   );
   const collectedYear = yearTx.filter(txPassed).reduce((s, t) => s + tAmt(t), 0);
   const failedYear = yearTx.filter(txFailed).reduce((s, t) => s + tAmt(t), 0);
+  // Only cancelled/finished ongoing hoks and nothing collected this year → nothing to show.
+  if (!ongoing.some((o) => o.status === "active") && collectedYear === 0 && failedYear === 0) return null;
   return {
     year,
     currency,
