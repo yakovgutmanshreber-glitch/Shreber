@@ -218,6 +218,13 @@ export function ObligationForm({
   const isKesherTracked = isEdit && Boolean(obligation?.kesherObligationReference);
   // A hok Kesher considers closed can't be modified in Kesher at all — any change
   // that syncs (amount/day/date/payments/status) will be rejected.
+  const wantsExtend =
+    isEdit &&
+    isKesherTracked &&
+    obligation?.paymentMethod === "credit" &&
+    obligation?.chargeType === "recurring" &&
+    Number(obligation?.numPayments) !== 9999 &&
+    Number(form.numPayments) === 9999;
   const CLOSED_STATUSES = ["finished", "cancelled", "bank_auth_cancelled", "payment_method_cancelled"];
   const isClosedInKesher = isKesherTracked && CLOSED_STATUSES.includes(String(form.status));
   // Editing a non-Kesher obligation that is (now) credit — e.g. was מזומן, switched
@@ -256,7 +263,7 @@ export function ObligationForm({
   function submit(e: React.FormEvent) {
     e.preventDefault();
     // Editing a Kesher-tracked hok → ask first whether to also update Kesher.
-    if (isKesherTracked) {
+    if (isKesherTracked && !wantsExtend) {
       setAskKesher(true);
       return;
     }
@@ -277,6 +284,14 @@ export function ObligationForm({
       };
 
       if (isEdit) {
+        // Choosing "ללא הגבלה" on a finite Kesher credit hok = extend it: Kesher won't
+        // edit a closed hok, so open a new unlimited one from the next charge day.
+        if (wantsExtend && !localOnly) {
+          await api(`/api/obligations/${obligation!.id}/extend`, { method: "POST" });
+          alert("נוצרה בקשר הוראה חדשה ללא הגבלה, שמתחילה מהחיוב הבא. ההוראה הישנה נשארת כהיסטוריה.");
+          onSaved();
+          return;
+        }
         await api(`/api/obligations/${obligation!.id}`, { method: "PATCH", body: { ...base, localOnly } });
         // Converted to credit (non-Kesher) and asked to charge now → charge the balance.
         if (editCreditCharge && chargeNow) {
@@ -738,8 +753,14 @@ export function ObligationForm({
                   <option value={form.numPayments}>{form.numPayments}</option>
                 )}
             </select>
-            {lockC("numPayments").note && (
-              <p className="mt-1 text-xs text-amber-600">⚠ {lockC("numPayments").note}</p>
+            {wantsExtend ? (
+              <p className="mt-1 text-xs text-emerald-700">
+                ♾ בשמירה ייפתח בקשר מופע חדש של ההוראה ללא הגבלה (אותו כרטיס, סכום ויום חיוב), שמתחיל מהחיוב הבא.
+              </p>
+            ) : (
+              lockC("numPayments").note && (
+                <p className="mt-1 text-xs text-amber-600">⚠ {lockC("numPayments").note}</p>
+              )
             )}
           </div>
         )}
