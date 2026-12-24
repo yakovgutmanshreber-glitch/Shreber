@@ -165,6 +165,7 @@ export const DELETE = handler(async (req, ctx) => {
   const kesherCancel = searchParams.get("kesherCancel") !== "false";
   // ?removeCard=true → also delete the linked card from the contact (if unused elsewhere).
   const removeCard = searchParams.get("removeCard") === "true";
-  await deleteObligationCascade(id, { kesherCancel, removeCard });
+  const refund = searchParams.get("refund") === "true";
+  await deleteObligationCascade(id, { kesherCancel, removeCard, refund, cancelCharges: true });
   return { ok: true };
 });

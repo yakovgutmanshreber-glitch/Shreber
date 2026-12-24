@@ -2,17 +2,64 @@ import { prisma } from "@/lib/prisma";
 import { ApiError } from "@/lib/api";
 import { kesher } from "@/lib/kesher/client";
 import { KESHER_OBLIGATION_STATUS_CODE } from "@/lib/constants";
+import { KesherConfigError } from "@/lib/kesher/client";
+import { SPLIT_PREFIX } from "@/lib/payment-allocation";
+
+const PAID = new Set([0, 4, 11]);
+const ALREADY = /הועבר|הוטס|שודר|נשלח לסליקה|עבר סליקה|transmitted|already/i;
 
 // Deletes an obligation locally. If Kesher owns the hok, cancel it there FIRST
 // (status 3) so it stops charging — never leave an orphaned live hok behind.
 // Shared by the obligations DELETE route and the תרומות מיוחדות DELETE route.
 export async function deleteObligationCascade(
   id: number,
-  opts: { kesherCancel?: boolean; removeCard?: boolean } = {},
+  opts: { kesherCancel?: boolean; removeCard?: boolean; refund?: boolean; cancelCharges?: boolean } = {},
 ) {
-  const { kesherCancel = true, removeCard = false } = opts;
+  const { kesherCancel = true, removeCard = false, refund = false, cancelCharges = false } = opts;
   const existing = await prisma.obligation.findUnique({ where: { id } });
   if (!existing) return;
+
+  // Cancelling in Kesher also cancels the obligation's charges there: a charge not
+  // yet transmitted is cancelled; one that already went through is refunded (credit)
+  // — only when the caller confirmed the refund (?refund=true).
+  if (kesherCancel && cancelCharges) {
+    const txs = await prisma.transaction.findMany({
+      where: { obligationId: id, kesherNumTransaction: { not: null }, statusCode: { in: [...PAID] } },
+    });
+    if (txs.some((t) => t.comment?.startsWith(SPLIT_PREFIX))) {
+      throw new ApiError(
+        "בהתחייבות יש חלק מתשלום מפוצל. יש לבטל את העסקה המפוצלת מהשורה שלה, ואז למחוק את ההתחייבות.",
+        409,
+      );
+    }
+    for (const t of txs) {
+      const num = t.kesherNumTransaction as string;
+      let done = false;
+      let why = "";
+      try {
+        const r = await kesher.cancelTranByNumTransaction(num);
+        if (r.ok) done = true;
+        else why = r.message ?? "שגיאה";
+      } catch (e) {
+        why = e instanceof KesherConfigError ? "ביטול לפני שידור דורש מפתח שעדיין לא הוגדר" : e instanceof Error ? e.message : "שגיאה";
+      }
+      if (!done) {
+        if (!refund) {
+          const already = ALREADY.test(why) || why.includes("מפתח");
+          throw new ApiError(
+            already
+              ? `לא ניתן לבטל בקשר עסקה ${num} (${why}). אפשר לזכות את הלקוח במקום.`
+              : `הביטול בקשר נכשל: ${why}. ההתחייבות לא נמחקה.`,
+            already ? 409 : 502,
+          );
+        }
+        const c = await kesher.creditTransaction({ numTransaction: num });
+        if (!c.ok) throw new ApiError(`הזיכוי בקשר נכשל: ${c.message ?? "שגיאה"}. ההתחייבות לא נמחקה.`, 502);
+      }
+      // Remember it is handled in Kesher, so a retry doesn't act on it twice.
+      await prisma.transaction.update({ where: { id: t.id }, data: { statusCode: 22 } });
+    }
+  }
 
   const ref = existing.kesherObligationReference;
   if (ref && kesherCancel && !["cancelled", "finished"].includes(existing.status)) {

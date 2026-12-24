@@ -137,6 +137,10 @@ export function ObligationDetailModal({
 
   // Delete panel state.
   const isKesher = Boolean(obligation.kesherObligationReference);
+  // A one-time charge has no hok in Kesher, only transactions — cancelling those
+  // is part of "בטל בקשר" too.
+  const hasKesherTx = transactions.some((t) => Boolean((t as { kesherNumTransaction?: string | null }).kesherNumTransaction));
+  const kesherSide = isKesher || hasKesherTx;
   const hasCard = Boolean((obligation as { creditCardId?: number | null }).creditCardId);
   const [delOpen, setDelOpen] = useState(false);
   const [cancelInKesher, setCancelInKesher] = useState(false); // default: system-only
@@ -164,18 +168,24 @@ export function ObligationDetailModal({
     }
   }
 
-  async function deleteObligation() {
+  async function deleteObligation(refund = false) {
     setDelBusy(true);
     setDelError(null);
     try {
       const params = new URLSearchParams({
-        kesherCancel: String(isKesher && cancelInKesher),
+        kesherCancel: String(kesherSide && cancelInKesher),
         removeCard: String(removeCard),
+        refund: String(refund),
       });
       await api(`/api/obligations/${obligation.id}?${params.toString()}`, { method: "DELETE" });
       onClose();
     } catch (e) {
-      setDelError(e instanceof Error ? e.message : "שגיאה");
+      const msg = e instanceof Error ? e.message : "שגיאה";
+      if (!refund && msg.includes("אפשר לזכות") && window.confirm(`${msg}\n\nלזכות את הלקוח (הכסף יוחזר לכרטיס) ולמחוק את ההתחייבות?`)) {
+        setDelBusy(false);
+        return deleteObligation(true);
+      }
+      setDelError(msg);
     } finally {
       setDelBusy(false);
     }
@@ -357,7 +367,7 @@ export function ObligationDetailModal({
       {delOpen && (
         <div className="mb-4 rounded-xl border border-red-200 bg-red-50/50 p-4">
           <div className="mb-2 text-sm font-semibold text-red-700">מחיקת ההתחייבות</div>
-          {isKesher ? (
+          {kesherSide ? (
             <div className="space-y-2 text-sm text-gray-700">
               <label className="flex items-start gap-2">
                 <input
@@ -378,7 +388,7 @@ export function ObligationDetailModal({
                   onChange={() => setCancelInKesher(true)}
                 />
                 <span>
-                  <b>בטל בקשר וגם הסר מהמערכת</b> — ההוראה תבוטל בקשר (תפסיק לחייב).
+                  <b>בטל בקשר וגם הסר מהמערכת</b> — ההוראה תבוטל בקשר (תפסיק לחייב), והחיובים שלה יבוטלו או יזוכו בקשר, בלי צורך לבטל כל עסקה בנפרד.
                 </span>
               </label>
             </div>
@@ -398,7 +408,7 @@ export function ObligationDetailModal({
             <button className="btn-secondary !py-1.5 text-sm" onClick={() => setDelOpen(false)}>
               ביטול
             </button>
-            <button className="btn-danger !py-1.5 text-sm" onClick={deleteObligation} disabled={delBusy}>
+            <button className="btn-danger !py-1.5 text-sm" onClick={() => deleteObligation()} disabled={delBusy}>
               {delBusy ? "מוחק…" : "מחק"}
             </button>
           </div>
