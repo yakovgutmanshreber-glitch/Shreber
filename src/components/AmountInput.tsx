@@ -11,10 +11,10 @@ type Props = Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChan
 // real "0" you have to delete first. Keeps its own text while typing, so "0." and
 // "0.5" can be typed; the numeric value (0 when empty) is passed up on every change.
 export function AmountInput({ value, onChange, className, ...rest }: Props) {
-  const [text, setText] = useState(value ? String(value) : "");
+  const [text, setText] = useState(Number(value) ? String(Number(value)) : "");
   useEffect(() => {
     // Sync when the value is changed from outside (e.g. a "fill balance" button).
-    if (Number(text || 0) !== Number(value || 0)) setText(value ? String(value) : "");
+    if (Number(text || 0) !== Number(value || 0)) setText(Number(value) ? String(Number(value)) : "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
   return (
