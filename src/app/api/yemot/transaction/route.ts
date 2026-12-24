@@ -20,8 +20,8 @@ const METHODS: Record<string, { label: string; kind: "cash" | "check" | "bank" |
   "4": { label: "כרטיס אשראי שמור", kind: "credit" },
 };
 
-// Yemot's text-to-speech / command parser is fragile: keep only Hebrew letters, digits, spaces and dots.
-const say = (t: string) => `t-${t.replace(/[^\u05D0-\u05EA0-9 .]/g, " ").replace(/\s+/g, " ").trim()}`;
+// Yemot's text-to-speech / command parser is fragile: keep only Hebrew letters, digits, spaces and dots (quotes are dropped without a gap: בר"י → ברי).
+const say = (t: string) => `t-${t.replace(/[\u0022\u0027\u05F3\u05F4]/g, "").replace(/[^\u05D0-\u05EA0-9 .]/g, " ").replace(/\s+/g, " ").trim()}`;
 const reply = (body: string) =>
   new Response(body, { headers: { "Content-Type": "text/plain; charset=utf-8" } });
 const finish = (msg: string) => reply(`id_list_message=${say(msg)}&go_to_folder=/`);
