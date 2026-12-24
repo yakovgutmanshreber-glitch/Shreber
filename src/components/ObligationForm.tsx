@@ -671,6 +671,7 @@ export function ObligationForm({
             <AmountInput
               className="input !pl-8 text-base font-semibold disabled:bg-gray-50 disabled:text-gray-500"
               value={form.recurringAmount ?? 0}
+              placeholder="הקלד סכום"
               disabled={lockC("recurringAmount").disabled}
               onChange={(n) => set("recurringAmount", n)}
             />

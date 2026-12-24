@@ -149,6 +149,22 @@ export function ObligationDetailModal({
   const [ccard, setCcard] = useState({ cardNumber: "", expiry: "", cvv: "", holderName: "" });
   const [cardBusy, setCardBusy] = useState(false);
   const [cardError, setCardError] = useState<string | null>(null);
+  async function extendUnlimited() {
+    if (
+      !window.confirm(
+        "קשר לא מאפשרת להאריך הוראה שנסגרה, ולכן ייפתח בקשר מופע חדש של אותה הוראה (אותו כרטיס, סכום ויום חיוב), ללא הגבלה, שמתחיל מהחיוב הבא. ההוראה הישנה נשארת כהיסטוריה. להמשיך?",
+      )
+    )
+      return;
+    try {
+      const r = await api<{ startDate: string }>(`/api/obligations/${obligation.id}/extend`, { method: "POST" });
+      alert(`נוצרה הוראה חדשה ללא הגבלה. החיוב הראשון: ${formatDate(r.startDate)}`);
+      onChanged();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "שגיאה");
+    }
+  }
+
   async function submitChangeCard() {
     setCardBusy(true);
     setCardError(null);
@@ -308,6 +324,18 @@ export function ObligationDetailModal({
               💳 החלף כרטיס
             </button>
           )}
+          {isKesher &&
+            (obligation as { chargeType?: string }).chargeType === "recurring" &&
+            (obligation as { paymentMethod?: string }).paymentMethod === "credit" &&
+            Number((obligation as { numPayments?: number }).numPayments) !== 9999 && (
+              <button
+                type="button"
+                onClick={extendUnlimited}
+                className="rounded-full border border-emerald-200 bg-white px-4 py-1.5 text-sm font-medium text-emerald-700 hover:bg-emerald-50"
+              >
+                ♾ האריך ללא הגבלה
+              </button>
+            )}
           {oblContactId != null && (
             <button
               type="button"
@@ -608,7 +636,7 @@ export function ObligationDetailModal({
                     className="input max-w-[12rem]"
                     inputMode="decimal"
                     dir="ltr"
-                    placeholder="0"
+                    placeholder="הקלד סכום"
                     value={chargeAmount}
                     onChange={(e) => setChargeAmount(e.target.value.replace(/[^\d.]/g, ""))}
                   />
