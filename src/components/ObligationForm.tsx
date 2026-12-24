@@ -287,8 +287,13 @@ export function ObligationForm({
         // Choosing "ללא הגבלה" on a finite Kesher credit hok = extend it: Kesher won't
         // edit a closed hok, so open a new unlimited one from the next charge day.
         if (wantsExtend && !localOnly) {
-          await api(`/api/obligations/${obligation!.id}/extend`, { method: "POST" });
-          alert("נוצרה בקשר הוראה חדשה ללא הגבלה, שמתחילה מהחיוב הבא. ההוראה הישנה נשארת כהיסטוריה.");
+          const ext = await api<{ oldStopped?: boolean }>(`/api/obligations/${obligation!.id}/extend`, { method: "POST" });
+          alert(
+            "נוצרה בקשר הוראה חדשה ללא הגבלה, שמתחילה מהחיוב הבא." +
+              (ext.oldStopped
+                ? " ההוראה הישנה בוטלה בקשר ונשארת כהיסטוריה."
+                : " שים לב: ההוראה הישנה לא נעצרה בקשר (או שכבר הייתה סגורה). בדוק בקשר שהיא מבוטלת, כדי למנוע חיוב כפול."),
+          );
           onSaved();
           return;
         }
