@@ -24,8 +24,9 @@ const say = (t: string) => `t-${t.replace(/[=&,]/g, " ")}`;
 const reply = (body: string) =>
   new Response(body, { headers: { "Content-Type": "text/plain; charset=utf-8" } });
 const finish = (msg: string) => reply(`id_list_message=${say(msg)}&go_to_folder=/`);
-const ask = (prompt: string, name: string, max: number, min = 1) =>
-  reply(`read=${say(prompt)}=${name},no,${max},${min},10,Number,no,no,no`);
+// "Digits" reads a typed value digit by digit (phone numbers); "Number" reads it as one number (amounts).
+const ask = (prompt: string, name: string, max: number, min = 1, type: "Number" | "Digits" = "Number") =>
+  reply(`read=${say(prompt)}=${name},no,${max},${min},10,${type},no,no,no`);
 
 function allowedCaller(phone: string | null): boolean {
   const list = (process.env.YEMOT_TX_PHONES ?? "")
@@ -45,7 +46,7 @@ export async function GET(req: Request) {
   try {
     // 1) donor by phone
     const donorDigits = normalizePhone(q.get("donor"));
-    if (!donorDigits) return ask("הקש את מספר הטלפון של התורם, ובסיום סולמית", "donor", 10, 9);
+    if (!donorDigits) return ask("הקש את מספר הטלפון של התורם, ובסיום סולמית", "donor", 10, 9, "Digits");
     const contacts = await prisma.contact.findMany({
       where: { OR: [{ phone: { contains: donorDigits.slice(-9) } }, { phone2: { contains: donorDigits.slice(-9) } }] },
       include: { creditCards: { orderBy: [{ isDefault: "desc" }, { id: "asc" }] } },
@@ -54,7 +55,7 @@ export async function GET(req: Request) {
     const contact = contacts.find(
       (c) => normalizePhone(c.phone) === donorDigits || normalizePhone(c.phone2) === donorDigits,
     );
-    if (!contact) return ask("התורם לא נמצא. הקש שוב את מספר הטלפון, ובסיום סולמית", "donor", 10, 9);
+    if (!contact) return ask("התורם לא נמצא. הקש שוב את מספר הטלפון, ובסיום סולמית", "donor", 10, 9, "Digits");
     const donorName = [contact.firstName, contact.lastName].filter(Boolean).join(" ") || "התורם";
 
     // 2) amount (whole shekels)
