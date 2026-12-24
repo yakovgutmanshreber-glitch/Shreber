@@ -1,6 +1,8 @@
 import { prisma } from "@/lib/prisma";
 import { handler, ApiError } from "@/lib/api";
 import { POST as createAndCharge } from "../../create-and-charge/route";
+import { kesher } from "@/lib/kesher/client";
+import { KESHER_OBLIGATION_STATUS_CODE } from "@/lib/constants";
 
 // POST /api/obligations/[id]/extend — continue a finished (or finite) credit
 // הוראת קבע without limit. Kesher won't edit a hok it has closed, so we open a NEW
@@ -66,5 +68,20 @@ export const POST = handler(async (req, ctx) => {
     const j = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
     throw new ApiError(j.error ?? j.message ?? "יצירת ההוראה החדשה נכשלה", res.status);
   }
-  return { ok: true, startDate: payload.startDate };
+  // Never leave the old hok charging next to the new one (double charge): stop it
+  // in Kesher. If Kesher already closed it, that call is simply refused — harmless.
+  let oldStopped = false;
+  if (["active", "paused"].includes(old.status)) {
+    try {
+      const stop = await kesher.updateObligation({
+        obligationReference: old.kesherObligationReference,
+        status: String(KESHER_OBLIGATION_STATUS_CODE.cancelled),
+      });
+      oldStopped = stop.ok;
+    } catch {
+      /* best effort */
+    }
+    await prisma.obligation.update({ where: { id: old.id }, data: { status: "cancelled" } });
+  }
+  return { ok: true, startDate: payload.startDate, oldStopped };
 });
