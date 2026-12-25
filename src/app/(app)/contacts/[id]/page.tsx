@@ -746,6 +746,11 @@ export default function ContactProfile({ params }: { params: Promise<{ id: strin
                                       זיכוי
                                     </span>
                                   )}
+                                  {(o.comment ?? "").startsWith("הוקלד בטלפון") && (
+                                    <span className="mr-2 rounded-full bg-sky-100 px-2 py-0.5 text-xs font-bold text-sky-700" title={o.comment ?? ""}>
+                                      📞 טלפוני
+                                    </span>
+                                  )}
                                 </td>
                                 <td className="td text-left text-brand-600">‹</td>
                               </tr>
