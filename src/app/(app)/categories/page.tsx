@@ -5,6 +5,7 @@ import { api, peek } from "@/lib/client";
 import { usePersistedState } from "@/lib/usePersistedState";
 import { formatCurrency } from "@/lib/format";
 import { Modal, PageHeader, EmptyState, ConfirmButton } from "@/components/ui";
+import { confirmDialog, uiAlert } from "@/components/AppDialog";
 import { AmountInput } from "@/components/AmountInput";
 
 interface Category {
@@ -65,6 +66,22 @@ export default function CategoriesPage() {
         title="קטגוריות"
         subtitle="ניהול קטגוריות ראשיות, תת-קטגוריות ומחירי ברירת מחדל"
         action={
+          <div className="flex gap-2">
+          <button
+            className="btn-secondary"
+            onClick={async () => {
+              if (!(await confirmDialog('להוסיף את פרשיות תשפ"ז (322 עד 360) תחת גיליון, ולהוסיף את השנה לקטגוריה 321?'))) return;
+              try {
+                const r = await api<{ renamed: boolean; created: number; skipped: string[] }>("/api/categories/add-parshiot", { method: "POST" });
+                uiAlert(`נוספו ${r.created} קטגוריות.${r.renamed ? " השנה נוספה ל-321." : ""}${r.skipped.length ? ` דולגו (כבר קיימות): ${r.skipped.length}.` : ""}`);
+                load();
+              } catch (e) {
+                uiAlert(e instanceof Error ? e.message : "שגיאה");
+              }
+            }}
+          >
+            + פרשיות תשפ"ז
+          </button>
           <button
             className="btn-primary"
             onClick={() => {
@@ -74,6 +91,7 @@ export default function CategoriesPage() {
           >
             + קטגוריה חדשה
           </button>
+          </div>
         }
       />
 
