@@ -85,7 +85,7 @@ export function AppDialogHost() {
         className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <p className="whitespace-pre-line text-[15px] leading-relaxed text-gray-800">{cur.message}</p>
+        <p className="max-h-[60vh] overflow-y-auto whitespace-pre-line text-[15px] leading-relaxed text-gray-800">{cur.message}</p>
         <div className="mt-6 flex justify-start gap-3">
           <button
             autoFocus

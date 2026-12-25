@@ -70,14 +70,21 @@ export default function CategoriesPage() {
           <button
             className="btn-secondary"
             onClick={async () => {
-              if (!(await confirmDialog('לצרף את פרשיות תשפ"ז למספרים הקיימים (322 עד 360)? הקטגוריות הקיימות יקבלו את השנה, והכפולות החדשות ללא מספר יימחקו.'))) return;
               try {
-                const r = await api<{ renamed: boolean; created: number; renamedCount: number; removed: number; kept: string[]; mismatch: string[]; skipped: number }>("/api/categories/add-parshiot", { method: "POST" });
-                uiAlert(
-                  `נוספה שנה ל-${r.renamedCount} קטגוריות קיימות${r.renamed ? " (ול-321)" : ""}. נמחקו ${r.removed} כפולות חדשות. נוצרו ${r.created} חדשות. כבר היו עם שנה: ${r.skipped}.` +
-                    (r.kept.length ? `\nלא נמחקו כי יש להן נתונים: ${r.kept.length}.` : "") +
-                    (r.mismatch.length ? `\nשים לב, שם הקטגוריה לא תואם את הפרשה: ${r.mismatch.slice(0, 5).join(", ")}${r.mismatch.length > 5 ? " ועוד" : ""}.` : ""),
+                const pv = await api<{ rename: { from: string; to: string } | null; add: string[]; skipped: string[]; remove: string[] }>(
+                  "/api/categories/add-parshiot",
+                  { method: "POST", body: { preview: true } },
                 );
+                const msg =
+                  `תצוגה מקדימה, לפי הסדר:\n` +
+                  (pv.rename ? `\nשינוי שם: ${pv.rename.from}  ←  ${pv.rename.to}\n` : "") +
+                  `\nיתווספו ${pv.add.length}:\n${pv.add.join("\n")}` +
+                  (pv.skipped.length ? `\n\nכבר קיימות בדיוק בשם הזה (ידולגו): ${pv.skipped.length}` : "") +
+                  (pv.remove.length ? `\n\nיימחקו ${pv.remove.length} כפילויות קודמות בלי מספר (ללא שימוש):\n${pv.remove.join("\n")}` : "") +
+                  `\n\nלהעלות?`;
+                if (!(await confirmDialog(msg, { confirmLabel: "העלה" }))) return;
+                const r = await api<{ renamed: boolean; created: number; removed: number }>("/api/categories/add-parshiot", { method: "POST", body: {} });
+                uiAlert(`נוספו ${r.created} קטגוריות, נמחקו ${r.removed} כפילויות.${r.renamed ? " השנה נוספה ל-321." : ""}`);
                 load();
               } catch (e) {
                 uiAlert(e instanceof Error ? e.message : "שגיאה");
