@@ -3,6 +3,7 @@ import { kesher, looksLikeCardNumber } from "@/lib/kesher/client";
 import { normalizePhone } from "@/lib/yemot/sync";
 import { convertToIls } from "@/lib/currency";
 import { sendMail } from "@/lib/mail";
+import type { Prisma } from "@prisma/client";
 
 // Phone-entered transactions: a Yemot HaMashiach "api" extension calls this URL
 // after every keypress; we answer with the next Yemot command. Stateless: every
@@ -37,7 +38,7 @@ const reply = (body: string) =>
   new Response(body, { headers: { "Content-Type": "text/plain; charset=utf-8" } });
 const finish = (msg: string) => reply(`id_list_message=${say(msg)}&go_to_folder=/`);
 // "Digits" reads a typed value digit by digit (phone numbers); "Number" reads it as one number (amounts).
-const ask = (prompt: string, name: string, max: number, min = 1, type: "Number" | "Digits" | "No" = "Number") =>
+const ask = (prompt: string, name: string, max: number, min = 1, type: "Number" | "Digits" | "No" | "HebrewKeyboard" = "Number") =>
   reply(`read=${say(prompt)}=${name},no,${max},${min},10,${type},no,no,no`);
 
 function allowedCaller(phone: string | null): boolean {
@@ -114,30 +115,62 @@ export async function GET(req: Request) {
   if (!allowedCaller(q.get("ApiPhone"))) return finish("המספר שלך אינו מורשה לבצע פעולה זו");
 
   try {
-    // 1) donor by phone
-    const donorDigits = normalizePhone(q.get("donor"));
-    if (!donorDigits) return ask("הקש את מספר הטלפון של התורם, ובסיום סולמית", "donor", 10, 9, "No");
-    // Phones are stored in many shapes (055-1234567, +972…, spaces), so compare normalized digits.
-    const want = donorDigits.slice(-9);
-    const found = await prisma.$queryRaw<{ id: number }[]>`
-      SELECT id FROM "Contact"
-      WHERE right(regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g'), 9) = ${want}
-         OR right(regexp_replace(coalesce(phone2, ''), '[^0-9]', '', 'g'), 9) = ${want}
-      LIMIT 1`;
-    const hit = found[0];
-    const contact = hit
-      ? await prisma.contact.findUnique({
-          where: { id: hit.id },
+    // 1) donor by phone. When the number is unknown the caller may add a new contact, typing the
+    // name on the phone keys. Each retry asks under a fresh name (donor1, donor2…) so an old
+    // answer is never mistaken for a new one.
+    type DonorWithCards = Prisma.ContactGetPayload<{ include: { creditCards: true } }>;
+    let contact: DonorWithCards | null = null;
+    let justCreated = false;
+    const cleanName = (v: string | null) => (v ?? "").replace(/[^\u05D0-\u05EA ]/g, "").replace(/\s+/g, " ").trim().slice(0, 25);
+    for (let i = 0; i < 6 && !contact; i++) {
+      const key = i === 0 ? "donor" : `donor${i}`;
+      const donorDigits = normalizePhone(q.get(key));
+      if (!donorDigits || donorDigits.length < 9) {
+        return ask("הקש את מספר הטלפון של התורם, ובסיום סולמית", key, 10, 9, "No");
+      }
+      // Phones are stored in many shapes (055-1234567, +972…, spaces), so compare normalized digits.
+      const want = donorDigits.slice(-9);
+      const found = await prisma.$queryRaw<{ id: number }[]>`
+        SELECT id FROM "Contact"
+        WHERE right(regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g'), 9) = ${want}
+           OR right(regexp_replace(coalesce(phone2, ''), '[^0-9]', '', 'g'), 9) = ${want}
+        LIMIT 1`;
+      if (found[0]) {
+        contact = await prisma.contact.findUnique({
+          where: { id: found[0].id },
           include: { creditCards: { orderBy: [{ isDefault: "desc" }, { id: "asc" }] } },
-        })
-      : null;
-    if (!contact) return ask("התורם לא נמצא. הקש שוב את מספר הטלפון, ובסיום סולמית", "donor", 10, 9, "No");
+        });
+        break;
+      }
+      const nf = q.get(`nf${i}`) ?? "";
+      if (!["0", "1", "2"].includes(nf)) {
+        return ask(
+          "התורם לא נמצא. להוספת איש קשר חדש הקש 1, להקשת מספר אחר הקש 2, לתפריט הראשי הקש 0",
+          `nf${i}`,
+          1,
+          1,
+          "No",
+        );
+      }
+      if (nf === "0") return reply("go_to_folder=/");
+      if (nf === "2") continue;
+      const first = cleanName(q.get(`fname${i}`));
+      if (!first) return ask("הקלד את השם הפרטי בעזרת המקשים, ובסיום סולמית", `fname${i}`, 20, 1, "HebrewKeyboard");
+      const last = cleanName(q.get(`lname${i}`));
+      if (!last) return ask("הקלד את שם המשפחה בעזרת המקשים, ובסיום סולמית", `lname${i}`, 20, 1, "HebrewKeyboard");
+      contact = await prisma.contact.create({
+        data: { firstName: first, lastName: last, phone: donorDigits },
+        include: { creditCards: true },
+      });
+      justCreated = true;
+    }
+    if (!contact) return finish("אירעה שגיאה. נסה שוב");
     const donorName = [contact.firstName, contact.lastName].filter(Boolean).join(" ") || "התורם";
 
     // 2) amount (whole units of the chosen currency)
     const amount = Number(q.get("amount"));
     if (!q.get("amount") || !Number.isInteger(amount) || amount <= 0 || amount > 99999) {
-      return ask(`נמצא ${donorName}. הקש את הסכום, ובסיום סולמית`, "amount", 5);
+      return ask(`${justCreated ? "נוסף איש קשר" : "נמצא"} ${donorName}. הקש את הסכום, ובסיום סולמית`, "amount", 5);
     }
 
     // 2b) currency
