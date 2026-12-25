@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { kesher, looksLikeCardNumber } from "@/lib/kesher/client";
 import { normalizePhone } from "@/lib/yemot/sync";
 import { convertToIls } from "@/lib/currency";
+import { sendMail } from "@/lib/mail";
 
 // Phone-entered transactions: a Yemot HaMashiach "api" extension calls this URL
 // after every keypress; we answer with the next Yemot command. Stateless: every
@@ -48,6 +49,56 @@ function allowedCaller(phone: string | null): boolean {
   return !!n && list.includes(n);
 }
 
+// A new card is never typed on the phone. Instead Kesher's secure hosted page is linked and
+// mailed (to the donor when he has an e-mail, otherwise to the operator); the donor types the
+// card there and only a token comes back to the site.
+async function sendCardLink(contact: { id: number; firstName: string | null; lastName: string | null; email: string | null; phone: string | null; tz: string | null }) {
+  const settings = await prisma.kesherSettings.findFirst();
+  if (!settings?.paymentPageId || !settings.paymentPageUrl) return finish("לא הוגדר דף תשלום באתר");
+  const res = await kesher.getLinkToken({
+    paymentPageId: settings.paymentPageId,
+    currency: 1,
+    firstName: contact.firstName ?? undefined,
+    lastName: contact.lastName ?? undefined,
+    mail: contact.email ?? undefined,
+    tz: contact.tz ?? undefined,
+  } as Parameters<typeof kesher.getLinkToken>[0]);
+  const d = (res.data ?? res.raw ?? {}) as Record<string, unknown>;
+  const token = d.Token != null ? String(d.Token) : undefined;
+  if (!res.ok || !token) return finish("יצירת הקישור נכשלה");
+  const base = process.env.AUTH_URL ?? process.env.NEXTAUTH_URL ?? "https://shreber.vercel.app";
+  const url = new URL(settings.paymentPageUrl);
+  url.searchParams.set("id", String(settings.paymentPageId));
+  url.searchParams.set("token", token);
+  url.searchParams.set("currency", "1");
+  if (contact.firstName) url.searchParams.set("firstname", contact.firstName);
+  if (contact.lastName) url.searchParams.set("lastname", contact.lastName);
+  if (contact.phone) url.searchParams.set("tel", contact.phone);
+  if (contact.email) url.searchParams.set("mail", contact.email);
+  if (contact.tz) url.searchParams.set("tz", contact.tz);
+  url.searchParams.set("lang", "Hebrew");
+  url.searchParams.set("successurl", `${base}/payment/complete`);
+  url.searchParams.set("failedurl", `${base}/payment/failed`);
+  url.searchParams.set("addactiondata", `contact:${contact.id}`);
+  const name = [contact.firstName, contact.lastName].filter(Boolean).join(" ") || "התורם";
+  const toDonor = !!contact.email;
+  try {
+    await sendMail({
+      to: toDonor ? contact.email! : undefined, // empty → the operator
+      subject: toDonor ? "קישור מאובטח להוספת כרטיס אשראי" : `קישור להוספת כרטיס אשראי עבור ${name}`,
+      html: `<div dir="rtl" style="font-family:Arial,sans-serif;font-size:15px"><p>${
+        toDonor ? "שלום," : `קישור להוספת כרטיס אשראי עבור ${name} (${contact.phone ?? ""}). יש להעביר אליו:`
+      }</p><p><a href="${url.toString()}">לחץ כאן למעבר לדף התשלום המאובטח של קשר</a></p></div>`,
+      text: url.toString(),
+      contactId: contact.id,
+      kind: "email",
+    });
+  } catch {
+    return finish("שליחת הקישור נכשלה");
+  }
+  return finish(toDonor ? "נשלח לתורם קישור במייל להוספת כרטיס" : "לתורם אין מייל. הקישור נשלח אליך במייל");
+}
+
 export async function GET(req: Request) {
   const q = new URL(req.url).searchParams;
   const secret = process.env.YEMOT_TX_KEY;
@@ -87,13 +138,36 @@ export async function GET(req: Request) {
       return ask("לשקלים הקש 1, לדולר הקש 2, לאירו הקש 3, ללירות שטרלינג הקש 4, לדולר קנדי הקש 5, לפרנק שוויצרי הקש 6", "currency", 1, 1, "No");
     }
 
-    // 3) method
-    const m = METHODS[q.get("method") ?? ""];
+    // 3) method. After "back" from the no-card menu the question is asked again under a
+    // fresh name (method1, method2…) so an old answer can never be mistaken for the new one.
     const card = contact.creditCards.find((c) => c.token && !looksLikeCardNumber(c.token));
-    if (!m || (m.kind === "credit" && !card)) {
-      const cardOpt = card ? " לכרטיס אשראי שמור הקש 4." : "";
-      return ask(`למזומן הקש 1, לשיק הקש 2, להעברה בנקאית הקש 3.${cardOpt}`, "method", 1, 1, "No");
+    const methodMenu = card
+      ? "למזומן הקש 1, לשיק הקש 2, להעברה בנקאית הקש 3, לכרטיס אשראי שמור הקש 4, לכרטיס אשראי חדש הקש 5"
+      : "למזומן הקש 1, לשיק הקש 2, להעברה בנקאית הקש 3, לכרטיס אשראי הקש 4";
+    let m: (typeof METHODS)[string] | undefined;
+    for (let i = 0; i < 10 && !m; i++) {
+      const key = i === 0 ? "method" : `method${i}`;
+      const v = q.get(key) ?? "";
+      if (!(v in METHODS) && v !== "5") return ask(methodMenu, key, 1, 1, "No");
+      if (v === "5") return await sendCardLink(contact);
+      if (v === "4" && !card) {
+        const nc = q.get(`nc${i}`) ?? "";
+        if (!["0", "1", "2"].includes(nc)) {
+          return ask(
+            "לתורם אין כרטיס אשראי שמור. להוספת כרטיס הקש 1, לחזרה לתפריט הקודם הקש 2, לתפריט הראשי הקש 0",
+            `nc${i}`,
+            1,
+            1,
+            "No",
+          );
+        }
+        if (nc === "0") return reply("go_to_folder=/");
+        if (nc === "1") return await sendCardLink(contact);
+        continue; // 2 = back: ask the method again
+      }
+      m = METHODS[v];
     }
+    if (!m) return finish("אירעה שגיאה. נסה שוב");
 
     // 4) confirm
     const confirm = q.get("confirm");
