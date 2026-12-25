@@ -70,7 +70,7 @@ export default function CategoriesPage() {
           <button
             className="btn-secondary"
             onClick={async () => {
-              if (!(await confirmDialog('להוסיף את פרשיות תשפ"ז (322 עד 360) תחת גיליון, ולהוסיף את השנה לקטגוריה 321?'))) return;
+              if (!(await confirmDialog('להוסיף את פרשיות תשפ"ז (בשם הפרשה בלבד, בלי מספר) תחת גיליון? פרשה שכבר קיימת בשם הזה תידלג.'))) return;
               try {
                 const r = await api<{ renamed: boolean; created: number; skipped: string[] }>("/api/categories/add-parshiot", { method: "POST" });
                 uiAlert(`נוספו ${r.created} קטגוריות.${r.renamed ? " השנה נוספה ל-321." : ""}${r.skipped.length ? ` דולגו (כבר קיימות): ${r.skipped.length}.` : ""}`);
