@@ -38,6 +38,28 @@ const reply = (body: string) =>
   new Response(body, { headers: { "Content-Type": "text/plain; charset=utf-8" } });
 const finish = (msg: string) => reply(`id_list_message=${say(msg)}&go_to_folder=/`);
 // "Digits" reads a typed value digit by digit (phone numbers); "Number" reads it as one number (amounts).
+const HEB = "אבגדהוזחטיכלמנסעפצקרשת";
+const FINAL: Record<string, string> = { כ: "ך", מ: "ם", נ: "ן", פ: "ף", צ: "ץ" };
+const NAME_PROMPT =
+  "הקלד את השם בספרות. כל אות לפי מקומה באלף בית, א אחד, ב שתיים, ועד ת עשרים ושתיים. אחרי כל אות הקש כוכבית. בין שם פרטי למשפחה הקש אפס וכוכבית. בסיום הקש סולמית";
+
+/** "13*21*5*0*11*5*14*" → { first: "משה", last: "כהן" } (final letters applied at the end of each word). */
+function decodeName(raw: string): { first: string; last: string } {
+  const words: string[] = [""];
+  for (const tok of raw.split(/[^0-9]+/).filter(Boolean)) {
+    const n = Number(tok);
+    if (n === 0) {
+      if (words[words.length - 1]) words.push("");
+    } else if (n >= 1 && n <= 22) {
+      words[words.length - 1] += HEB[n - 1];
+    }
+  }
+  const done = words
+    .filter(Boolean)
+    .map((w) => w.slice(0, -1) + (FINAL[w.slice(-1)] ?? w.slice(-1)));
+  return { first: done[0] ?? "", last: done.slice(1).join(" ") };
+}
+
 const ask = (prompt: string, name: string, max: number, min = 1, type: "Number" | "Digits" | "No" | "HebrewKeyboard" = "Number") =>
   reply(`read=${say(prompt)}=${name},no,${max},${min},10,${type},no,no,no`);
 
@@ -121,7 +143,6 @@ export async function GET(req: Request) {
     type DonorWithCards = Prisma.ContactGetPayload<{ include: { creditCards: true } }>;
     let contact: DonorWithCards | null = null;
     let justCreated = false;
-    const cleanName = (v: string | null) => (v ?? "").replace(/[^\u05D0-\u05EA ]/g, "").replace(/\s+/g, " ").trim().slice(0, 25);
     for (let i = 0; i < 6 && !contact; i++) {
       const key = i === 0 ? "donor" : `donor${i}`;
       const donorDigits = normalizePhone(q.get(key));
@@ -154,12 +175,39 @@ export async function GET(req: Request) {
       }
       if (nf === "0") return reply("go_to_folder=/");
       if (nf === "2") continue;
-      const first = cleanName(q.get(`fname${i}`));
-      if (!first) return ask("הקלד את השם הפרטי בעזרת המקשים, ובסיום סולמית", `fname${i}`, 20, 1, "HebrewKeyboard");
-      const last = cleanName(q.get(`lname${i}`));
-      if (!last) return ask("הקלד את שם המשפחה בעזרת המקשים, ובסיום סולמית", `lname${i}`, 20, 1, "HebrewKeyboard");
+      // Name typed as numbers: each letter = its place in the alphabet (א=1 … ת=22), "*" after every
+      // letter, "0" between first and last name, "#" to finish. Asked again (fresh key) until confirmed.
+      let first = "";
+      let last = "";
+      let confirmed = false;
+      for (let k = 0; k < 6 && !confirmed; k++) {
+        const nk = `nm${i}_${k}`;
+        const raw = q.get(nk);
+        if (raw === null || raw === "") {
+          return ask(NAME_PROMPT, nk, 60, 1, "No");
+        }
+        const parsed = decodeName(raw);
+        if (!parsed.first) return ask(`לא הובן. ${NAME_PROMPT}`, `${nk}x`, 60, 1, "No");
+        const ok = q.get(`nmok${i}_${k}`) ?? "";
+        if (ok === "1") {
+          first = parsed.first;
+          last = parsed.last;
+          confirmed = true;
+        } else if (ok === "2") {
+          continue;
+        } else {
+          return ask(
+            `השם ${[parsed.first, parsed.last].filter(Boolean).join(" ")}. לאישור הקש 1, להקלדה מחדש הקש 2`,
+            `nmok${i}_${k}`,
+            1,
+            1,
+            "No",
+          );
+        }
+      }
+      if (!confirmed) return finish("אירעה שגיאה. נסה שוב");
       contact = await prisma.contact.create({
-        data: { firstName: first, lastName: last, phone: donorDigits },
+        data: { firstName: first, lastName: last || null, phone: donorDigits },
         include: { creditCards: true },
       });
       justCreated = true;
