@@ -48,6 +48,40 @@ export default function CategoriesPage() {
     load();
   }
 
+  // Multi-select delete.
+  const [selecting, setSelecting] = useState(false);
+  const [sel, setSel] = useState<Set<number>>(new Set());
+  const toggleSel = (id: number) =>
+    setSel((p) => {
+      const n = new Set(p);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  async function deleteSelected() {
+    const ids = [...sel];
+    if (ids.length === 0) return;
+    try {
+      const pv = await api<{ count: number; inUse: { name: string; refs: number }[] }>("/api/categories/bulk-delete", {
+        method: "POST",
+        body: { ids, preview: true },
+      });
+      const warn = pv.inUse.length
+        ? `\n\nשים לב: ${pv.inUse.length} מהן בשימוש. הרשומות שלהן יישארו אבל יאבדו את הקטגוריה:\n` +
+          pv.inUse.slice(0, 15).map((x) => `${x.name} (${x.refs})`).join("\n") +
+          (pv.inUse.length > 15 ? "\nועוד…" : "")
+        : "";
+      if (!(await confirmDialog(`למחוק ${pv.count} קטגוריות?${warn}`, { danger: true, confirmLabel: "מחק" }))) return;
+      const r = await api<{ deleted: number }>("/api/categories/bulk-delete", { method: "POST", body: { ids } });
+      uiAlert(`נמחקו ${r.deleted} קטגוריות`);
+      setSel(new Set());
+      setSelecting(false);
+      load();
+    } catch (e) {
+      uiAlert(e instanceof Error ? e.message : "שגיאה");
+    }
+  }
+
   // Main-category groups collapse like tabs; the גיליון group starts collapsed.
   const [openMap, setOpenMap] = usePersistedState<Record<string, boolean>>("cat:open", {});
   const isGilyonMain = (m: string) => m === "גיליון" || m === "גליון";
@@ -67,6 +101,15 @@ export default function CategoriesPage() {
         subtitle="ניהול קטגוריות ראשיות, תת-קטגוריות ומחירי ברירת מחדל"
         action={
           <div className="flex gap-2">
+          <button
+            className={selecting ? "btn-primary" : "btn-secondary"}
+            onClick={() => {
+              setSelecting((v) => !v);
+              setSel(new Set());
+            }}
+          >
+            {selecting ? "סיום בחירה" : "בחירה מרובה"}
+          </button>
           <button
             className="btn-secondary"
             onClick={async () => {
@@ -122,12 +165,34 @@ export default function CategoriesPage() {
                 <span className="text-white/60">{isOpen(main) ? "▾" : "▸"}</span>
                 {isGilyonMain(main) ? "גליונות" : main}
                 <span className="text-xs font-normal text-white/60">({items.length})</span>
+                {selecting && (
+                  <span
+                    className="mr-auto rounded bg-white/20 px-2 py-0.5 text-xs font-medium hover:bg-white/30"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSel((p) => {
+                        const n = new Set(p);
+                        const all = items.every((c) => n.has(c.id));
+                        items.forEach((c) => (all ? n.delete(c.id) : n.add(c.id)));
+                        return n;
+                      });
+                      if (!isOpen(main)) setOpenMap((m) => ({ ...m, [main]: true }));
+                    }}
+                  >
+                    {items.every((c) => sel.has(c.id)) ? "בטל בחירת הכל" : "בחר הכל"}
+                  </span>
+                )}
               </button>
               {isOpen(main) && (
               <table className="w-full">
                 <tbody className="divide-y divide-gray-100">
                   {items.map((c) => (
                     <tr key={c.id} className="hover:bg-gray-50">
+                      {selecting && (
+                        <td className="td w-8">
+                          <input type="checkbox" checked={sel.has(c.id)} onChange={() => toggleSel(c.id)} />
+                        </td>
+                      )}
                       <td className="td font-medium">
                         {c.category}
                         {c.note && <div className="whitespace-pre-wrap text-xs font-normal text-gray-400">{c.note}</div>}
@@ -167,6 +232,18 @@ export default function CategoriesPage() {
               )}
             </div>
           ))}
+        </div>
+      )}
+
+      {selecting && sel.size > 0 && (
+        <div className="fixed bottom-4 left-1/2 z-40 flex -translate-x-1/2 items-center gap-4 rounded-xl bg-gray-900 px-5 py-3 text-white shadow-2xl">
+          <span className="text-sm">{sel.size} נבחרו</span>
+          <button className="btn-danger" onClick={deleteSelected}>
+            מחק נבחרות
+          </button>
+          <button className="text-sm text-gray-300 hover:underline" onClick={() => setSel(new Set())}>
+            נקה
+          </button>
         </div>
       )}
 
