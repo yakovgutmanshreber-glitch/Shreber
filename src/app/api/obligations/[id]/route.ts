@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { syncDonationFromObligation } from "@/lib/donation-obligation";
 import { handler, serialize, ApiError } from "@/lib/api";
 import { obligationSchema } from "@/lib/schemas";
 import { kesher, KesherConfigError, looksLikeCardNumber } from "@/lib/kesher/client";
@@ -147,6 +148,11 @@ export const PATCH = handler(async (req, ctx) => {
     data: fx ? { ...data, exchangeRate: fx.exchangeRate, amountIls: fx.amountIls } : data,
     include: { category: true, contact: true },
   });
+
+  // A category change moves the obligation in/out of תרומות מיוחדות: keep its donation row in step.
+  if (data.categoryId !== undefined && data.categoryId !== existing.categoryId) {
+    await prisma.$transaction((tx) => syncDonationFromObligation(tx, id));
+  }
 
   // Unlinking an obligation from a contact (→ הכנסות, standalone): detach its
   // transactions too, so the record no longer shows under that customer.

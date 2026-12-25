@@ -59,3 +59,53 @@ export async function syncObligationFromDonation(tx: Prisma.TransactionClient, d
     },
   });
 }
+
+const GILYON_NAMES = ["גיליון", "גליון"];
+const UNLIMITED = new Set([999, 9999]);
+
+type CatLike = { mainCategory: string; scopes: string[] | null } | null | undefined;
+export const isDonationCategory = (c: CatLike) =>
+  !!c && (GILYON_NAMES.includes(c.mainCategory) || (c.scopes ?? []).includes("donations"));
+
+/**
+ * Keep the תרומות מיוחדות row of a contact's income obligation in step with its category:
+ *  - category is a special-donations one → make sure a linked donation row exists (create / re-point);
+ *  - category is something else → remove the linked donation row.
+ * Returns what happened ("created" | "updated" | "removed" | "none").
+ */
+export async function syncDonationFromObligation(
+  tx: Prisma.TransactionClient,
+  obligationId: number,
+): Promise<"created" | "updated" | "removed" | "none"> {
+  const o = await tx.obligation.findUnique({ where: { id: obligationId }, include: { category: true } });
+  if (!o) return "none";
+  const existing = await tx.specialDonation.findUnique({ where: { obligationId } });
+  const eligible = o.kind === "income" && o.contactId != null && isDonationCategory(o.category);
+  if (eligible && o.categoryId != null && o.contactId != null) {
+    if (existing) {
+      if (existing.categoryId === o.categoryId) return "none";
+      await tx.specialDonation.update({ where: { id: existing.id }, data: { categoryId: o.categoryId } });
+      return "updated";
+    }
+    const base = Number(o.recurringAmount);
+    // Full committed amount: installments already hold the total; a finite hok = amount × payments.
+    const amount = o.chargeType === "recurring" && !UNLIMITED.has(o.numPayments) ? base * o.numPayments : base;
+    await tx.specialDonation.create({
+      data: {
+        contactId: o.contactId,
+        categoryId: o.categoryId,
+        amount,
+        currency: o.currency,
+        entryDate: o.startDate,
+        note: o.comment ?? null,
+        obligationId: o.id,
+      },
+    });
+    return "created";
+  }
+  if (existing) {
+    await tx.specialDonation.delete({ where: { id: existing.id } });
+    return "removed";
+  }
+  return "none";
+}

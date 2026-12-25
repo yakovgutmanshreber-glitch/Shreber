@@ -351,6 +351,24 @@ export default function SpecialDonationsPage() {
               items={groups.map((g) => ({ id: String(g.id), name: g.name }))}
             />
           )}
+          <button
+            className="btn-secondary whitespace-nowrap"
+            title="יוצר שורות חסרות עבור התחייבויות שכבר שויכו לקטגוריה של תרומות מיוחדות"
+            onClick={async () => {
+              try {
+                const pv = await api<{ missing: number }>("/api/special-donations/backfill", { method: "POST", body: { preview: true } });
+                if (pv.missing === 0) return uiAlert("אין שורות חסרות. הכול מסונכרן.");
+                if (!(await confirmDialog(`נמצאו ${pv.missing} התחייבויות בקטגוריה של תרומות מיוחדות בלי שורה כאן. להוסיף להן שורות?`, { confirmLabel: "הוסף" }))) return;
+                const r = await api<{ created: number }>("/api/special-donations/backfill", { method: "POST", body: {} });
+                uiAlert(`נוספו ${r.created} שורות.`);
+                load();
+              } catch (e) {
+                uiAlert(e instanceof Error ? e.message : "שגיאה");
+              }
+            }}
+          >
+            ⟳ השלם מהתחייבויות
+          </button>
           <button className="btn-secondary whitespace-nowrap" onClick={() => setManageOpen(true)}>
             ⚙ ניהול רשימות
           </button>

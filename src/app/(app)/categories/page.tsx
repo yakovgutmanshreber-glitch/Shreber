@@ -67,7 +67,7 @@ export default function CategoriesPage() {
         body: { ids, preview: true },
       });
       const warn = pv.inUse.length
-        ? `\n\nשים לב: ${pv.inUse.length} מהן בשימוש. הרשומות שלהן יישארו אבל יאבדו את הקטגוריה:\n` +
+        ? `\n\nשים לב: ${pv.inUse.length} מהן בשימוש. התחייבויות ועסקאות יישארו בלי קטגוריה, אבל שורות של תרומות מיוחדות בקטגוריות האלה יימחקו:\n` +
           pv.inUse.slice(0, 15).map((x) => `${x.name} (${x.refs})`).join("\n") +
           (pv.inUse.length > 15 ? "\nועוד…" : "")
         : "";
