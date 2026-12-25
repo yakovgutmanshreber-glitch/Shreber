@@ -116,7 +116,7 @@ export async function GET(req: Request) {
   try {
     // 1) donor by phone
     const donorDigits = normalizePhone(q.get("donor"));
-    if (!donorDigits) return ask("הקש את מספר הטלפון של התורם, ובסיום סולמית", "donor", 10, 9, "Digits");
+    if (!donorDigits) return ask("הקש את מספר הטלפון של התורם, ובסיום סולמית", "donor", 10, 9, "No");
     // Phones are stored in many shapes (055-1234567, +972…, spaces), so compare normalized digits.
     const want = donorDigits.slice(-9);
     const found = await prisma.$queryRaw<{ id: number }[]>`
@@ -131,7 +131,7 @@ export async function GET(req: Request) {
           include: { creditCards: { orderBy: [{ isDefault: "desc" }, { id: "asc" }] } },
         })
       : null;
-    if (!contact) return ask("התורם לא נמצא. הקש שוב את מספר הטלפון, ובסיום סולמית", "donor", 10, 9, "Digits");
+    if (!contact) return ask("התורם לא נמצא. הקש שוב את מספר הטלפון, ובסיום סולמית", "donor", 10, 9, "No");
     const donorName = [contact.firstName, contact.lastName].filter(Boolean).join(" ") || "התורם";
 
     // 2) amount (whole units of the chosen currency)
