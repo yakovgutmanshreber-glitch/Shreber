@@ -186,13 +186,38 @@ export default function SpecialDonationsPage() {
     };
   }, [printFor]);
   const [printOpts, setPrintOpts] = useState({ entered: true, notEntered: false, noObligation: false });
+  // Printed / e-mailed gilyon lists are ordered by the occasion (לרגל) in the order the owner set.
+  const OCCASION_ORDER = [
+    "שלוםזכור|שלוםזכר",
+    "הולדתהבן",
+    "הולדתהבת",
+    "במ|ברמצווה",
+    "אירוסיבן",
+    "אירוסיבת",
+    "נישואיבנו",
+    "נישואיבתו",
+    "הולדתנכד",
+    "הולדתנכדה",
+    "אירוסינכד",
+    "יאצ|יארצייט",
+    "שמחה",
+  ].map((x) => x.split("|"));
+  const occasionRank = (v: string | null) => {
+    const n = (v ?? "").replace(/[\s"'״׳”“’‘`.\-]/g, "");
+    const i = OCCASION_ORDER.findIndex((alts) => alts.includes(n));
+    return i === -1 ? OCCASION_ORDER.length : i;
+  };
   const printMatches = (rows: Row[]) =>
-    rows.filter(
-      (r) =>
-        (printOpts.entered && r.inGilyon) ||
-        (printOpts.notEntered && !r.inGilyon) ||
-        (printOpts.noObligation && r.obligationId == null),
-    );
+    rows
+      .filter(
+        (r) =>
+          (printOpts.entered && r.inGilyon) ||
+          (printOpts.notEntered && !r.inGilyon) ||
+          (printOpts.noObligation && r.obligationId == null),
+      )
+      .map((r, idx) => ({ r, idx }))
+      .sort((x, y) => occasionRank(x.r.occasion) - occasionRank(y.r.occasion) || x.idx - y.idx)
+      .map((x) => x.r);
 
   const printRows = () => groups.filter((g) => printCats.includes(g.id)).flatMap((g) => g.rows);
   const printNames = () => groups.filter((g) => printCats.includes(g.id)).map((g) => g.name).join(", ");
