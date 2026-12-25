@@ -151,6 +151,15 @@ export default function SpecialDonationsPage() {
     }
   }
 
+  async function changeDonationType(r: Row, value: string) {
+    try {
+      await api(`/api/special-donations/${r.id}`, { method: "PATCH", body: { donationType: value || null } });
+      load();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "שגיאה");
+    }
+  }
+
   async function toggleInGilyon(r: Row) {
     try {
       await api(`/api/special-donations/${r.id}`, { method: "PATCH", body: { inGilyon: !r.inGilyon } });
@@ -464,7 +473,24 @@ export default function SpecialDonationsPage() {
                           />
                         </td>
                         <td className="td">{r.occasion ?? "—"}</td>
-                        <td className="td">{r.donationType ?? "—"}</td>
+                        <td className="td">
+                          <select
+                            className="max-w-[9rem] cursor-pointer rounded border border-transparent bg-transparent px-1 py-0.5 text-sm hover:border-gray-300 focus:border-brand-500"
+                            value={r.donationType ?? ""}
+                            onChange={(e) => changeDonationType(r, e.target.value)}
+                            title="לחץ לבחירת סוג"
+                          >
+                            <option value="">—</option>
+                            {r.donationType && !donationTypeOptions.includes(r.donationType) && (
+                              <option value={r.donationType}>{r.donationType}</option>
+                            )}
+                            {donationTypeOptions.map((o) => (
+                              <option key={o} value={o}>
+                                {o}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
                         <td className="td">{formatCurrency(r.amount, r.currency)}</td>
                         <td className="td">{formatDate(r.entryDate)}</td>
                         <td className="td text-gray-500">{r.note ?? "—"}</td>
