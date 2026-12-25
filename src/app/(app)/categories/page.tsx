@@ -70,10 +70,14 @@ export default function CategoriesPage() {
           <button
             className="btn-secondary"
             onClick={async () => {
-              if (!(await confirmDialog('להוסיף את פרשיות תשפ"ז (בשם הפרשה בלבד, בלי מספר) תחת גיליון? פרשה שכבר קיימת בשם הזה תידלג.'))) return;
+              if (!(await confirmDialog('לצרף את פרשיות תשפ"ז למספרים הקיימים (322 עד 360)? הקטגוריות הקיימות יקבלו את השנה, והכפולות החדשות ללא מספר יימחקו.'))) return;
               try {
-                const r = await api<{ renamed: boolean; created: number; skipped: string[] }>("/api/categories/add-parshiot", { method: "POST" });
-                uiAlert(`נוספו ${r.created} קטגוריות.${r.renamed ? " השנה נוספה ל-321." : ""}${r.skipped.length ? ` דולגו (כבר קיימות): ${r.skipped.length}.` : ""}`);
+                const r = await api<{ renamed: boolean; created: number; renamedCount: number; removed: number; kept: string[]; mismatch: string[]; skipped: number }>("/api/categories/add-parshiot", { method: "POST" });
+                uiAlert(
+                  `נוספה שנה ל-${r.renamedCount} קטגוריות קיימות${r.renamed ? " (ול-321)" : ""}. נמחקו ${r.removed} כפולות חדשות. נוצרו ${r.created} חדשות. כבר היו עם שנה: ${r.skipped}.` +
+                    (r.kept.length ? `\nלא נמחקו כי יש להן נתונים: ${r.kept.length}.` : "") +
+                    (r.mismatch.length ? `\nשים לב, שם הקטגוריה לא תואם את הפרשה: ${r.mismatch.slice(0, 5).join(", ")}${r.mismatch.length > 5 ? " ועוד" : ""}.` : ""),
+                );
                 load();
               } catch (e) {
                 uiAlert(e instanceof Error ? e.message : "שגיאה");
