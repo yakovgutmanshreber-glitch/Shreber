@@ -130,11 +130,98 @@ async function sendCardLinkByMail(contact: { id: number; firstName: string | nul
   return finish(toDonor ? "נשלח לתורם קישור במייל להוספת כרטיס" : "לתורם אין מייל. הקישור נשלח אליך במייל");
 }
 
+// Extension 5/3: an income typed on the phone. NOT linked to any contact — it shows up under
+// הכנסות, with the payer's name (when the phone is a known contact) and phone in the comment.
+async function handleIncome(q: URLSearchParams) {
+  try {
+    const digits = normalizePhone(q.get("donor"));
+    if (!digits || digits.length < 9) {
+      return ask("הקש את מספר הטלפון של המשלם, ובסיום סולמית", "donor", 10, 9, "No");
+    }
+    const want = digits.slice(-9);
+    const found = await prisma.$queryRaw<{ id: number }[]>`
+      SELECT id FROM "Contact"
+      WHERE right(regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g'), 9) = ${want}
+         OR right(regexp_replace(coalesce(phone2, ''), '[^0-9]', '', 'g'), 9) = ${want}
+      LIMIT 1`;
+    const c = found[0] ? await prisma.contact.findUnique({ where: { id: found[0].id } }) : null;
+    const payerName = c ? [c.firstName, c.lastName].filter(Boolean).join(" ") : "";
+
+    const amount = Number(q.get("amount"));
+    if (!q.get("amount") || !Number.isInteger(amount) || amount <= 0 || amount > 99999) {
+      return ask(`${payerName ? `נמצא ${payerName}` : "המשלם אינו רשום באתר"}. הקש את הסכום, ובסיום סולמית`, "amount", 5);
+    }
+    const cur = CURRENCIES[q.get("currency") ?? ""];
+    if (!cur) {
+      return ask("לשקלים הקש 1, לדולר הקש 2, לאירו הקש 3, ללירות שטרלינג הקש 4, לדולר קנדי הקש 5, לפרנק שוויצרי הקש 6", "currency", 1, 1, "No");
+    }
+    const mv = q.get("method") ?? "";
+    const m = ["1", "2", "3"].includes(mv) ? METHODS[mv] : undefined;
+    if (!m) return ask("למזומן הקש 1, לשיק הקש 2, להעברה בנקאית הקש 3", "method", 1, 1, "No");
+
+    const confirm = q.get("confirm");
+    if (confirm === "2") return finish("הפעולה בוטלה");
+    if (confirm !== "1") {
+      return ask(`הכנסה ${amount} ${cur.name}, ${m.label}${payerName ? `, מאת ${payerName}` : ""}. לאישור הקש 1, לביטול הקש 2`, "confirm", 1, 1, "No");
+    }
+
+    const callId = (q.get("ApiCallId") ?? q.get("ApiYFCallId") ?? `${Date.now()}`).replace(/\W/g, "");
+    const uniqNum = `Y${callId}`.slice(0, 19);
+    if (await prisma.transaction.findFirst({ where: { uniqNum } })) return finish("הפעולה כבר נרשמה");
+
+    const fx = await convertToIls(amount, cur.code);
+    const comment = `הכנסה שהוקלדה בטלפון מאת ${payerName ? `${payerName}, ` : ""}טלפון ${digits}`;
+    const obligation = await prisma.obligation.create({
+      data: {
+        kind: "income",
+        contactId: null,
+        chargeType: "onetime",
+        recurringAmount: amount,
+        currency: cur.code,
+        exchangeRate: fx.exchangeRate,
+        amountIls: fx.amountIls,
+        numPayments: 1,
+        startDate: new Date(),
+        status: "finished",
+        paymentMethod: m.kind,
+        payerName: payerName || null,
+        payerPhone: digits,
+        comment,
+      },
+    });
+    await prisma.transaction.create({
+      data: {
+        obligationId: obligation.id,
+        contactId: null,
+        source: "manual",
+        uniqNum,
+        amount,
+        currency: cur.code,
+        exchangeRate: fx.exchangeRate,
+        amountIls: fx.amountIls,
+        transactionDate: new Date(),
+        payerName: payerName || undefined,
+        transactionType: "debit",
+        chargeOptionType: m.kind,
+        statusCode: 4,
+        statusText: "נרשם בטלפון",
+        comment,
+        kind: "income",
+      },
+    });
+    return finish(`נרשמה הכנסה של ${amount} ${cur.name}. תודה`);
+  } catch {
+    return finish("אירעה שגיאה. לא נרשם דבר. נסה שוב");
+  }
+}
+
 export async function GET(req: Request) {
   const q = new URL(req.url).searchParams;
   const secret = process.env.YEMOT_TX_KEY;
   if (!secret || q.get("key") !== secret) return finish("השלוחה אינה מורשית");
   if (!allowedCaller(q.get("ApiPhone"))) return finish("המספר שלך אינו מורשה לבצע פעולה זו");
+
+  if (q.get("mode") === "income") return handleIncome(q);
 
   try {
     // 1) donor by phone. When the number is unknown the caller may add a new contact, typing the
@@ -258,12 +345,43 @@ export async function GET(req: Request) {
     }
     if (!m) return finish("אירעה שגיאה. נסה שוב");
 
+    // 3b) saved card: single charge, installments, or a standing order (הוראת קבע)
+    let plan: "single" | "installments" | "hok" = "single";
+    let planN = 1;
+    if (m.kind === "credit") {
+      const pt = q.get("ptype") ?? "";
+      if (!["1", "2", "3"].includes(pt)) {
+        return ask("לחיוב רגיל הקש 1, לתשלומים הקש 2, להוראת קבע חודשית הקש 3", "ptype", 1, 1, "No");
+      }
+      if (pt === "2") {
+        const n = Number(q.get("pn"));
+        if (!q.get("pn") || !Number.isInteger(n) || n < 2 || n > 99) {
+          return ask("הקש את מספר התשלומים, ובסיום סולמית", "pn", 2, 1, "Number");
+        }
+        plan = "installments";
+        planN = n;
+      } else if (pt === "3") {
+        const raw = q.get("pm") ?? "";
+        if (!/^\d{1,3}$/.test(raw)) {
+          return ask("הקש את מספר החודשים להוראת הקבע. להוראה ללא הגבלה הקש אפס, ובסיום סולמית", "pm", 3, 1, "Number");
+        }
+        plan = "hok";
+        planN = Number(raw) === 0 ? 9999 : Number(raw);
+      }
+    }
+    const planText =
+      plan === "installments"
+        ? `${amount} ${cur.name} ב ${planN} תשלומים`
+        : plan === "hok"
+          ? `הוראת קבע ${amount} ${cur.name} לחודש, ${planN === 9999 ? "ללא הגבלה" : `${planN} חודשים`}`
+          : `${amount} ${cur.name}`;
+
     // 4) confirm
     const confirm = q.get("confirm");
     if (confirm === "2") return finish("הפעולה בוטלה");
     if (confirm !== "1") {
       return ask(
-        `${amount} ${cur.name}, ${m.label}, ${donorName}. לאישור הקש 1, לביטול הקש 2`,
+        `${planText}, ${m.label}, ${donorName}. לאישור הקש 1, לביטול הקש 2`,
         "confirm",
         1,
         1,
@@ -278,6 +396,8 @@ export async function GET(req: Request) {
 
     let kesherNum: string | undefined;
     let authNum: string | undefined;
+    let oblRef: string | undefined;
+    let hokDeclinedFirst = false;
     if (m.kind === "credit" && card) {
       const res = await kesher.sendTransaction({
         amount,
@@ -285,6 +405,8 @@ export async function GET(req: Request) {
         uniqNum,
         token: card.token,
         cardExpiry: card.expiry ?? undefined,
+        creditType: plan === "hok" ? 10 : undefined,
+        numPayments: plan === "single" ? undefined : planN,
         comment: "חיוב טלפוני",
         firstName: contact.firstName ?? undefined,
         lastName: contact.lastName ?? undefined,
@@ -295,7 +417,9 @@ export async function GET(req: Request) {
       const d = (res.data ?? res.raw ?? {}) as Record<string, unknown>;
       kesherNum = d.NumTransaction != null ? String(d.NumTransaction) : undefined;
       authNum = (d.AuthNum ?? d.OKNum ?? d.AuthCode) != null ? String(d.AuthNum ?? d.OKNum ?? d.AuthCode) : undefined;
-      if (!res.ok || (!res.mock && !authNum)) return finish("החיוב נדחה. לא נרשם דבר");
+      oblRef = d.ObligationReference != null && String(d.ObligationReference) !== "0" ? String(d.ObligationReference) : undefined;
+      hokDeclinedFirst = plan === "hok" && !!oblRef && !res.mock && !authNum;
+      if (!res.ok || (!res.mock && !authNum && !hokDeclinedFirst)) return finish("החיוב נדחה. לא נרשם דבר");
     }
 
     const fx = await convertToIls(amount, cur.code);
@@ -303,16 +427,19 @@ export async function GET(req: Request) {
       data: {
         kind: "income",
         contactId: contact.id,
-        chargeType: "onetime",
+        chargeType: plan === "single" ? "onetime" : plan === "installments" ? "installments" : "recurring",
         recurringAmount: amount,
         currency: cur.code,
         exchangeRate: fx.exchangeRate,
         amountIls: fx.amountIls,
-        numPayments: 1,
+        numPayments: plan === "single" ? 1 : planN,
+        chargeDay: plan === "hok" ? new Date().getDate() : null,
+        creditCardId: m.kind === "credit" && card ? card.id : null,
+        kesherObligationReference: oblRef ?? undefined,
         startDate: new Date(),
         status: "active",
         paymentMethod: m.kind,
-        comment: "הוקלד בטלפון",
+        comment: plan === "single" ? "הוקלד בטלפון" : plan === "hok" ? "הוקלד בטלפון - הוראת קבע" : "הוקלד בטלפון - תשלומים",
       },
     });
     await prisma.transaction.create({
@@ -329,8 +456,8 @@ export async function GET(req: Request) {
         transactionDate: new Date(),
         transactionType: "debit",
         chargeOptionType: m.kind === "credit" ? "credit" : m.kind,
-        statusCode: 4,
-        statusText: m.kind === "credit" ? "עבר בהצלחה" : "נרשם בטלפון",
+        statusCode: hokDeclinedFirst ? null : 4,
+        statusText: hokDeclinedFirst ? "סירוב" : m.kind === "credit" ? "עבר בהצלחה" : "נרשם בטלפון",
         cardLast4: m.kind === "credit" ? card?.last4 ?? undefined : undefined,
         cardExpiry: m.kind === "credit" ? card?.expiry ?? undefined : undefined,
         authNum,
@@ -338,6 +465,9 @@ export async function GET(req: Request) {
         kind: "income",
       },
     });
+    if (hokDeclinedFirst) return finish("הוראת הקבע נוצרה אך החיוב הראשון נדחה. בדוק באתר");
+    if (plan === "hok") return finish(`נוצרה הוראת קבע של ${amount} ${cur.name} לחודש מאת ${donorName}. תודה`);
+    if (plan === "installments") return finish(`נרשם חיוב של ${amount} ${cur.name} ב ${planN} תשלומים מאת ${donorName}. תודה`);
     return finish(`נרשמו ${amount} ${cur.name} מאת ${donorName}. תודה`);
   } catch {
     return finish("אירעה שגיאה. לא נרשם דבר. נסה שוב");
