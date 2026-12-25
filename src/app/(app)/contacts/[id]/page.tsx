@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmDialog, uiAlert } from "@/components/AppDialog";
 import { useEffect, useState, useCallback, useRef, use } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -824,8 +825,8 @@ export default function ContactProfile({ params }: { params: Promise<{ id: strin
                                   <div className="flex gap-3">
                                   <button
                                     className="text-sm font-semibold text-emerald-700 hover:underline"
-                                    onClick={() => {
-                                      if (!d.obligationId && !window.confirm("כדי לחייב תיווצר התחייבות לתשלום לתרומה הזו. להמשיך?")) return;
+                                    onClick={async () => {
+                                      if (!d.obligationId && !(await confirmDialog("כדי לחייב תיווצר התחייבות לתשלום לתרומה הזו. להמשיך?"))) return;
                                       setSdCharge(d);
                                     }}
                                   >
@@ -841,7 +842,7 @@ export default function ContactProfile({ params }: { params: Promise<{ id: strin
                                       try {
                                         await api(`/api/special-donations/${d.id}`, { method: "DELETE" });
                                       } catch (e) {
-                                        alert(e instanceof Error ? e.message : "שגיאה");
+                                        uiAlert(e instanceof Error ? e.message : "שגיאה");
                                       }
                                       load();
                                     }}
@@ -973,7 +974,7 @@ export default function ContactProfile({ params }: { params: Promise<{ id: strin
                 try {
                   await api(`/api/obligations/${m.obl.id}/credit`, { method: "POST", body: { credit: !m.credit } });
                 } catch (e) {
-                  alert(e instanceof Error ? e.message : "שגיאה");
+                  uiAlert(e instanceof Error ? e.message : "שגיאה");
                 }
                 load();
               }}
@@ -1523,7 +1524,7 @@ function StatementForm({
   const previewRef = useRef<HTMLDivElement>(null);
   function printPreview() {
     const w = window.open("", "_blank", "width=900,height=700");
-    if (!w) return alert("החלון נחסם. אפשר חלונות קופצים כדי להדפיס.");
+    if (!w) return uiAlert("החלון נחסם. אפשר חלונות קופצים כדי להדפיס.");
     w.document.write(`<!doctype html><html dir="rtl" lang="he"><head><meta charset="utf-8"><title>דוח תשלומים</title></head><body>${previewRef.current?.innerHTML ?? ""}</body></html>`);
     w.document.close();
     w.focus();

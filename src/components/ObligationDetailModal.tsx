@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmDialog, uiAlert } from "@/components/AppDialog";
 import { useState, useEffect, useCallback } from "react";
 import { deleteTransactionEverywhere } from "@/lib/deleteTransaction";
 import { api } from "@/lib/client";
@@ -52,7 +53,7 @@ export function ObligationDetailModal({
   const oblContactId = (obligation as { contactId?: number | null }).contactId ?? contactId ?? null;
   const [unlinkBusy, setUnlinkBusy] = useState(false);
   async function moveToIncome() {
-    if (!window.confirm("להעביר את ההתחייבות להכנסות? השיוך לאיש הקשר יבוטל והיא תהפוך לרשומה עצמאית.")) return;
+    if (!(await confirmDialog("להעביר את ההתחייבות להכנסות? השיוך לאיש הקשר יבוטל והיא תהפוך לרשומה עצמאית."))) return;
     setUnlinkBusy(true);
     try {
       await api(`/api/obligations/${obligation.id}`, { method: "PATCH", body: { contactId: null, localOnly: true } });
@@ -101,10 +102,10 @@ export function ObligationDetailModal({
       const r = await api<{ total: number; debts: { id: number; label: string; balance: number }[] }>(
         `/api/transactions/${txId}/reassign`,
       );
-      if (r.debts.length === 0) return alert("אין לתורם חובות פתוחים לשייך אליהם");
+      if (r.debts.length === 0) return uiAlert("אין לתורם חובות פתוחים לשייך אליהם");
       setReassign({ txId, ...r });
     } catch (e) {
-      alert(e instanceof Error ? e.message : "שגיאה");
+      uiAlert(e instanceof Error ? e.message : "שגיאה");
     }
   }
   async function doReassign(targetId: number) {
@@ -114,7 +115,7 @@ export function ObligationDetailModal({
       setReassign(null);
       onChanged();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "שגיאה");
+      uiAlert(e instanceof Error ? e.message : "שגיאה");
     }
   }
 
@@ -169,7 +170,7 @@ export function ObligationDetailModal({
     try {
       setCheck(await api(`/api/obligations/${obligation.id}/kesher-check`));
     } catch (e) {
-      alert(e instanceof Error ? e.message : "שגיאה");
+      uiAlert(e instanceof Error ? e.message : "שגיאה");
     } finally {
       setCheckBusy(false);
     }
@@ -203,7 +204,7 @@ export function ObligationDetailModal({
       onClose();
     } catch (e) {
       const msg = e instanceof Error ? e.message : "שגיאה";
-      if (!refund && msg.includes("אפשר לזכות") && window.confirm(`${msg}\n\nלזכות את הלקוח (הכסף יוחזר לכרטיס) ולמחוק את ההתחייבות?`)) {
+      if (!refund && msg.includes("אפשר לזכות") && (await confirmDialog(`${msg}\n\nלזכות את הלקוח (הכסף יוחזר לכרטיס) ולמחוק את ההתחייבות?`))) {
         setDelBusy(false);
         return deleteObligation(true);
       }

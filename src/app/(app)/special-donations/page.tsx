@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmDialog, uiAlert } from "@/components/AppDialog";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { api, peek } from "@/lib/client";
@@ -135,7 +136,7 @@ export default function SpecialDonationsPage() {
     try {
       await api(`/api/special-donations/${id}`, { method: "DELETE" });
     } catch (e) {
-      alert(e instanceof Error ? e.message : "שגיאה");
+      uiAlert(e instanceof Error ? e.message : "שגיאה");
     }
     load();
   }
@@ -147,7 +148,7 @@ export default function SpecialDonationsPage() {
       });
       load();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "שגיאה");
+      uiAlert(e instanceof Error ? e.message : "שגיאה");
     }
   }
 
@@ -156,7 +157,7 @@ export default function SpecialDonationsPage() {
       await api(`/api/special-donations/${r.id}`, { method: "PATCH", body: { donationType: value || null } });
       load();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "שגיאה");
+      uiAlert(e instanceof Error ? e.message : "שגיאה");
     }
   }
 
@@ -165,7 +166,7 @@ export default function SpecialDonationsPage() {
       await api(`/api/special-donations/${r.id}`, { method: "PATCH", body: { inGilyon: !r.inGilyon } });
       load();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "שגיאה");
+      uiAlert(e instanceof Error ? e.message : "שגיאה");
     }
   }
 
@@ -231,17 +232,17 @@ export default function SpecialDonationsPage() {
   const [emailBusy, setEmailBusy] = useState(false);
   async function emailGilyon(g: { name: string; rows: Row[] }) {
     const html = gilyonEmailHtml(g);
-    if (!html) return alert("אין רשומות שמתאימות לבחירה.");
+    if (!html) return uiAlert("אין רשומות שמתאימות לבחירה.");
     setEmailBusy(true);
     try {
       await api("/api/special-donations/email", {
         method: "POST",
         body: { to: emailTo.trim(), subject: `גיליון: ${g.name}`, html },
       });
-      alert(emailTo.trim() ? `נשלח אל ${emailTo.trim()}` : "נשלח אליך במייל");
+      uiAlert(emailTo.trim() ? `נשלח אל ${emailTo.trim()}` : "נשלח אליך במייל");
       setPrintFor(null);
     } catch (e) {
-      alert(e instanceof Error ? e.message : "השליחה נכשלה");
+      uiAlert(e instanceof Error ? e.message : "השליחה נכשלה");
     } finally {
       setEmailBusy(false);
     }
@@ -251,7 +252,7 @@ export default function SpecialDonationsPage() {
   function printGilyon(g: { name: string; rows: Row[] }) {
     const esc = escHtml;
     const parts = printMatches(g.rows);
-    if (parts.length === 0) return alert("אין רשומות שמתאימות לבחירה.");
+    if (parts.length === 0) return uiAlert("אין רשומות שמתאימות לבחירה.");
     const total = sumLabel(parts);
     const body = parts
       .map(
@@ -262,7 +263,7 @@ export default function SpecialDonationsPage() {
       )
       .join("");
     const w = window.open("", "_blank", "width=820,height=640");
-    if (!w) return alert("החלון נחסם. אפשר חלונות קופצים כדי להדפיס.");
+    if (!w) return uiAlert("החלון נחסם. אפשר חלונות קופצים כדי להדפיס.");
     w.document.write(`<!doctype html><html dir="rtl" lang="he"><head><meta charset="utf-8">
       <title>גיליון ${esc(g.name)}</title>
       <style>
@@ -524,10 +525,10 @@ export default function SpecialDonationsPage() {
                           <div className="flex justify-end gap-3">
                             <button
                               className="text-sm font-semibold text-emerald-700 hover:underline"
-                              onClick={() => {
+                              onClick={async () => {
                                 if (
                                   !r.obligationId &&
-                                  !window.confirm("כדי לחייב תיווצר התחייבות לתשלום לתרומה הזו. להמשיך?")
+                                  !(await confirmDialog("כדי לחייב תיווצר התחייבות לתשלום לתרומה הזו. להמשיך?"))
                                 )
                                   return;
                                 setChargeRow(r);
@@ -538,12 +539,12 @@ export default function SpecialDonationsPage() {
                             <button
                               className="text-sm text-gray-600 hover:underline"
                               onClick={async () => {
-                                if (!window.confirm("להעביר להכנסות? השיוך לאיש הקשר יבוטל והתרומה תוסר מכאן.")) return;
+                                if (!(await confirmDialog("להעביר להכנסות? השיוך לאיש הקשר יבוטל והתרומה תוסר מכאן."))) return;
                                 setRecords((prev) => prev.filter((x) => x.id !== r.id));
                                 try {
                                   await api(`/api/special-donations/${r.id}/to-income`, { method: "POST" });
                                 } catch (e) {
-                                  alert(e instanceof Error ? e.message : "שגיאה");
+                                  uiAlert(e instanceof Error ? e.message : "שגיאה");
                                 }
                                 load();
                               }}

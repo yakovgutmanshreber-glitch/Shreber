@@ -1,5 +1,6 @@
 "use client";
 
+import { uiAlert } from "@/components/AppDialog";
 import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import { api } from "@/lib/client";
@@ -288,7 +289,7 @@ export function ObligationForm({
         // edit a closed hok, so open a new unlimited one from the next charge day.
         if (wantsExtend && !localOnly) {
           const ext = await api<{ oldStopped?: boolean }>(`/api/obligations/${obligation!.id}/extend`, { method: "POST" });
-          alert(
+          uiAlert(
             "נוצרה בקשר הוראה חדשה ללא הגבלה, שמתחילה מהחיוב הבא." +
               (ext.oldStopped
                 ? " ההוראה הישנה בוטלה בקשר ונשארת כהיסטוריה."

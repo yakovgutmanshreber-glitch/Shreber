@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmDialog } from "@/components/AppDialog";
 import { useEffect } from "react";
 import {
   OBLIGATION_STATUS,
@@ -151,8 +152,8 @@ export function ConfirmButton({
   return (
     <button
       className={className}
-      onClick={() => {
-        if (window.confirm(message)) onConfirm();
+      onClick={async () => {
+        if (await confirmDialog(message, { danger: true })) onConfirm();
       }}
     >
       {children}
