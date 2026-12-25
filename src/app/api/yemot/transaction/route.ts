@@ -52,7 +52,15 @@ function allowedCaller(phone: string | null): boolean {
 // A new card is never typed on the phone. Instead Kesher's secure hosted page is linked and
 // mailed (to the donor when he has an e-mail, otherwise to the operator); the donor types the
 // card there and only a token comes back to the site.
-async function sendCardLink(contact: { id: number; firstName: string | null; lastName: string | null; email: string | null; phone: string | null; tz: string | null }) {
+// TEMPORARILY DISABLED: adding a card by phone says "error" for now (the e-mailed secure-link flow
+// is kept below as sendCardLinkByMail and can be switched back on).
+async function sendCardLink(_contact: unknown) {
+  void _contact;
+  void sendCardLinkByMail;
+  return finish("שגיאה. הוספת כרטיס אינה זמינה כרגע");
+}
+
+async function sendCardLinkByMail(contact: { id: number; firstName: string | null; lastName: string | null; email: string | null; phone: string | null; tz: string | null }) {
   const settings = await prisma.kesherSettings.findFirst();
   if (!settings?.paymentPageId || !settings.paymentPageUrl) return finish("לא הוגדר דף תשלום באתר");
   const res = await kesher.getLinkToken({
