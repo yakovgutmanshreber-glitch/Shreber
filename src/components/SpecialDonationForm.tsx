@@ -85,8 +85,8 @@ export function SpecialDonationForm({
   const [hitLimit, setHitLimit] = useState(30);
   const [hitIdx, setHitIdx] = useState(0);
   // Extra people on the same card (new records only): each is saved as its own row, with its own amount.
-  const [extras, setExtras] = useState<{ contact: ContactLite | null; query: string; amount: number; paid: number; method: string; note: string }[]>([]);
-  const patchExtra = (i: number, p: Partial<{ contact: ContactLite | null; query: string; amount: number; paid: number; method: string; note: string }>) =>
+  const [extras, setExtras] = useState<{ contact: ContactLite | null; query: string; amount: number; paid: number; method: string; note: string; currency: number }[]>([]);
+  const patchExtra = (i: number, p: Partial<{ contact: ContactLite | null; query: string; amount: number; paid: number; method: string; note: string; currency: number }>) =>
     setExtras((xs) => xs.map((x, j) => (j === i ? { ...x, ...p } : x)));
   const set = (k: keyof typeof form, v: unknown) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -128,7 +128,7 @@ export function SpecialDonationForm({
         for (const x of extras) {
           await api("/api/special-donations", {
             method: "POST",
-            body: { ...body, contactId: x.contact!.id, amount: x.amount, note: composeNote(x.note.trim() || form.note, hideFromContact, x.paid, x.method) },
+            body: { ...body, contactId: x.contact!.id, amount: x.amount, currency: x.currency, note: composeNote(x.note.trim() || form.note, hideFromContact, x.paid, x.method) },
           });
         }
       }
@@ -313,7 +313,7 @@ export function SpecialDonationForm({
             <button
               type="button"
               className="text-sm text-brand-600 hover:underline"
-              onClick={() => setExtras((xs) => [...xs, { contact: null, query: "", amount: form.amount, paid: 0, method: "", note: "" }])}
+              onClick={() => setExtras((xs) => [...xs, { contact: null, query: "", amount: form.amount, paid: 0, method: "", note: "", currency: form.currency }])}
             >
               + הוסף איש קשר
             </button>
@@ -375,6 +375,16 @@ export function SpecialDonationForm({
                     <div className="w-28">
                       <label className="text-xs text-gray-500">סכום</label>
                       <AmountInput className="input" value={x.amount} onChange={(n) => patchExtra(i, { amount: n })} />
+                    </div>
+                    <div className="w-24">
+                      <label className="text-xs text-gray-500">מטבע</label>
+                      <select className="input" value={x.currency} onChange={(e) => patchExtra(i, { currency: Number(e.target.value) })}>
+                        {Object.entries(CURRENCY).map(([v, l]) => (
+                          <option key={v} value={v}>
+                            {l}
+                          </option>
+                        ))}
+                      </select>
                     </div>
                     <div className="w-28">
                       <label className="text-xs text-gray-500">שולם</label>
