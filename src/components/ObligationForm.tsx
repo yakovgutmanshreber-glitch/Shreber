@@ -153,12 +153,30 @@ export function ObligationForm({
       .catch(() => {});
   }, []);
 
+  // Linking a standalone income record to a contact: add it as a NEW obligation, or take it off an existing debt.
+  const [payMode, setPayMode] = useState<"new" | "debt">("new");
+  const [debts, setDebts] = useState<{ id: number; label: string; balance: number }[]>([]);
+  const [targetDebt, setTargetDebt] = useState<number | "">("");
   // Contacts for the "שייך לאיש קשר" picker — only when not already tied to a contact.
   const showContactSelect = fixedContactId == null;
   useEffect(() => {
     if (!showContactSelect) return;
     api<ContactOption[]>("/api/contacts").then(setContacts).catch(() => {});
   }, [showContactSelect]);
+
+  const canApplyToDebt = isEdit && !obligation?.contactId && fixedContactId == null && !obligation?.kesherObligationReference;
+  useEffect(() => {
+    if (!canApplyToDebt || !form.contactId) {
+      setDebts([]);
+      setPayMode("new");
+      return;
+    }
+    api<{ id: number; label: string; balance: number }[]>(
+      `/api/obligations/${obligation!.id}/apply-to-debts?contactId=${form.contactId}`,
+    )
+      .then(setDebts)
+      .catch(() => setDebts([]));
+  }, [canApplyToDebt, form.contactId, obligation]);
 
   // When editing, preselect the main category from the already-chosen category.
   useEffect(() => {
@@ -299,6 +317,15 @@ export function ObligationForm({
           return;
         }
         await api(`/api/obligations/${obligation!.id}`, { method: "PATCH", body: { ...base, localOnly } });
+        if (canApplyToDebt && payMode === "debt" && base.contactId) {
+          const r = await api<{ applied: number }>(`/api/obligations/${obligation!.id}/apply-to-debts`, {
+            method: "POST",
+            body: { contactId: base.contactId, targetObligationId: targetDebt || undefined },
+          });
+          uiAlert(`ירדו מחובות איש הקשר ${r.applied.toLocaleString("he-IL")} ₪`);
+          onSaved();
+          return;
+        }
         // Converted to credit (non-Kesher) and asked to charge now → charge the balance.
         if (editCreditCharge && chargeNow) {
           if (cardMode === "existing" && !selectedCardId && contactCards.length > 0) {
@@ -525,6 +552,30 @@ export function ObligationForm({
                   </ul>
                 )}
               </div>
+            )}
+          </div>
+        )}
+
+        {canApplyToDebt && form.contactId && debts.length > 0 && (
+          <div className="sm:col-span-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">
+            <div className="mb-2 font-semibold">לאיש הקשר יש חובות פתוחים. מה לעשות עם ההכנסה הזו?</div>
+            <label className="mb-1 flex items-center gap-2">
+              <input type="radio" checked={payMode === "new"} onChange={() => setPayMode("new")} />
+              להוסיף אותה לאיש הקשר כהתחייבות חדשה
+            </label>
+            <label className="flex items-center gap-2">
+              <input type="radio" checked={payMode === "debt"} onChange={() => setPayMode("debt")} />
+              להוריד אותה מחוב קיים של איש הקשר
+            </label>
+            {payMode === "debt" && (
+              <select className="input mt-2" value={targetDebt} onChange={(e) => setTargetDebt(e.target.value ? Number(e.target.value) : "")}>
+                <option value="">— החוב הוותיק ביותר קודם —</option>
+                {debts.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.label} · נשאר {d.balance.toLocaleString("he-IL")} ₪
+                  </option>
+                ))}
+              </select>
             )}
           </div>
         )}

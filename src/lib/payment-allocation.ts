@@ -205,3 +205,72 @@ export async function reassignPayment(txId: number, targetId: number): Promise<s
   await allocateKesherPayment(k.id, targetId);
   return null;
 }
+
+/**
+ * A standalone (הכנסות) record that has just been linked to a contact: instead of staying a NEW
+ * obligation, its paid transactions are applied to the contact's open debts — the chosen debt first,
+ * then oldest-first. Whatever is left over stays on the record. Returns how much was applied (₪).
+ */
+export async function applyShellToDebts(shellId: number, contactId: number, priorityId?: number): Promise<number> {
+  const shell = await prisma.obligation.findUnique({ where: { id: shellId }, include: { transactions: true } });
+  if (!shell || shell.contactId !== contactId) throw new Error("ההתחייבות לא משויכת לאיש הקשר");
+  if (shell.kesherObligationReference || shell.chargeType !== "onetime") throw new Error("אפשר להוריד מחוב רק מהכנסה חד-פעמית שאינה הוראת קבע");
+  let debts = await openDebts(contactId, shellId);
+  if (priorityId) debts = [...debts.filter((d) => d.id === priorityId), ...debts.filter((d) => d.id !== priorityId)];
+  const bal = new Map(debts.map((d) => [d.id, d.balance]));
+  let applied = 0;
+  for (const tx of shell.transactions) {
+    if (tx.transactionType !== "debit" || tx.currency !== 1) continue;
+    if (tx.statusCode != null && !PAID.has(tx.statusCode)) continue;
+    const total = Number(tx.amountIls ?? tx.amount);
+    let left = total;
+    const parts: { id: number; amount: number }[] = [];
+    for (const d of debts) {
+      if (left <= 0.004) break;
+      const room = bal.get(d.id) ?? 0;
+      if (room <= 0.004) continue;
+      const a = Math.round(Math.min(room, left) * 100) / 100;
+      parts.push({ id: d.id, amount: a });
+      bal.set(d.id, Math.round((room - a) * 100) / 100);
+      left = Math.round((left - a) * 100) / 100;
+    }
+    if (parts.length === 0) continue;
+    const clone = (obligationId: number, amount: number) => ({
+      obligationId,
+      contactId,
+      source: tx.source,
+      kesherObligationReference: tx.kesherObligationReference,
+      amount,
+      currency: 1,
+      exchangeRate: 1,
+      amountIls: amount,
+      transactionDate: tx.transactionDate,
+      transactionType: tx.transactionType,
+      chargeOptionType: tx.chargeOptionType,
+      statusCode: tx.statusCode,
+      statusText: tx.statusText,
+      cardLast4: tx.cardLast4,
+      cardExpiry: tx.cardExpiry,
+      payerName: tx.payerName,
+      payerPhone: tx.payerPhone,
+      comment: tx.comment,
+      kind: tx.kind,
+    });
+    const [first, ...rest] = parts;
+    await prisma.transaction.update({
+      where: { id: tx.id },
+      data: { obligationId: first.id, contactId, amount: first.amount, amountIls: first.amount },
+    });
+    for (const p of rest) await prisma.transaction.create({ data: clone(p.id, p.amount) });
+    if (left > 0.004) await prisma.transaction.create({ data: clone(shellId, left) });
+    applied += total - left;
+  }
+  const remaining = await prisma.transaction.findMany({ where: { obligationId: shellId } });
+  if (remaining.length === 0) {
+    await prisma.obligation.delete({ where: { id: shellId } }).catch(() => {});
+  } else {
+    const sum = remaining.reduce((s, t) => s + Number(t.amountIls ?? t.amount), 0);
+    await prisma.obligation.update({ where: { id: shellId }, data: { recurringAmount: sum, currency: 1, amountIls: sum, exchangeRate: 1 } });
+  }
+  return Math.round(applied * 100) / 100;
+}
