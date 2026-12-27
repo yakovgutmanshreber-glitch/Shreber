@@ -12,9 +12,10 @@ function findKey(keys: string[], includes: string[]): string | undefined {
 // and import that reference's obligation + all its transactions.
 export const POST = handler(
   async (req) => {
-    const { fileBase64, standalone } = (await req.json()) as {
+    const { fileBase64, standalone, applyToDebts } = (await req.json()) as {
       fileBase64?: string;
       standalone?: boolean;
+      applyToDebts?: boolean;
     };
     if (!fileBase64) throw new ApiError("לא התקבל קובץ", 400);
 
@@ -75,7 +76,7 @@ export const POST = handler(
       );
     }
 
-    const result = await bulkAdoptByPhone(rows);
+    const result = await bulkAdoptByPhone(rows, { applyToDebts: applyToDebts !== false });
     return serialize({ ...result, columns: { phone: phoneKey, reference: refKey, category: catKey } });
   },
   { admin: false },

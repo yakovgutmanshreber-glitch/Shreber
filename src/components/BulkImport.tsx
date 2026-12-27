@@ -30,6 +30,7 @@ export function BulkImport({
   const byCategory = mode === "byCategory";
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
+  const [applyToDebts, setApplyToDebts] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<BulkResult | null>(null);
 
@@ -46,7 +47,7 @@ export function BulkImport({
       });
       const res = await api<BulkResult>("/api/obligations/bulk-adopt", {
         method: "POST",
-        body: { fileBase64, standalone: byCategory },
+        body: { fileBase64, standalone: byCategory, applyToDebts },
       });
       setResult(res);
       onDone();
@@ -122,6 +123,14 @@ export function BulkImport({
         className="input"
         onChange={(e) => setFile(e.target.files?.[0] ?? null)}
       />
+      {!byCategory && (
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1" checked={applyToDebts} onChange={(e) => setApplyToDebts(e.target.checked)} />
+          <span>
+            תשלום בודד בשקלים של איש קשר שיש לו חוב פתוח — להוריד אותו מהחוב (הישן קודם), ולא ליצור התחייבות חדשה
+          </span>
+        </label>
+      )}
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
       <div className="flex justify-end">
         <button className="btn-primary" onClick={run} disabled={!file || busy}>

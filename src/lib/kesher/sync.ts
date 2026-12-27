@@ -11,6 +11,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { kesher } from "./client";
+import { openDebts } from "@/lib/payment-allocation";
 
 function s(v: unknown): string | undefined {
   if (v === undefined || v === null || v === "") return undefined;
@@ -757,6 +758,7 @@ async function fetchKesherObligationMeta(): Promise<Map<string, Record<string, u
 
 export async function bulkAdoptByPhone(
   input: { phone: string; reference: string; category?: string }[],
+  opts: { applyToDebts?: boolean } = {},
 ): Promise<BulkAdoptResult> {
   const empty: BulkAdoptResult = {
     ok: false,
@@ -865,6 +867,10 @@ export async function bulkAdoptByPhone(
   };
   const work: Work[] = [];
   const toCreate: Prisma.ObligationCreateManyInput[] = [];
+  // A single paid ₪ payment of a contact who has open debts is taken OFF the debt, not added as a new obligation.
+  const toApply: { phone: string; ref: string; contactId: number; r: Record<string, unknown> }[] = [];
+  const debtBal = new Map<number, Map<number, number>>(); // contactId -> debtId -> balance (₪), oldest first
+  const PAID_CODES = new Set([0, 4, 11, 22]);
   for (const row of rows) {
     const ref = row.reference;
     const phone = row.phone;
@@ -883,6 +889,24 @@ export async function bulkAdoptByPhone(
     matched.sort((a, b) => String(b.TranDate ?? "").localeCompare(String(a.TranDate ?? "")));
     const latest = matched[0];
     const categoryId = await resolveCategory(row.category);
+    if (
+      opts.applyToDebts &&
+      !oblByRef.has(ref) &&
+      matched.length === 1 &&
+      currencyToCode(latest.Currency) === 1 &&
+      latest.StatusCode != null &&
+      PAID_CODES.has(Number(latest.StatusCode)) &&
+      transactionTypeToEnum(latest.TransactionType) === "debit"
+    ) {
+      if (!debtBal.has(contactId)) {
+        debtBal.set(contactId, new Map((await openDebts(contactId)).map((d) => [d.id, d.balance])));
+      }
+      const open = [...(debtBal.get(contactId) ?? new Map<number, number>()).values()].some((b) => b > 0.004);
+      if (open) {
+        toApply.push({ phone, ref, contactId, r: latest });
+        continue;
+      }
+    }
     work.push({ ref, phone, contactId, categoryId, latest, matched });
     if (!oblByRef.has(ref)) {
       toCreate.push({
@@ -995,6 +1019,78 @@ export async function bulkAdoptByPhone(
     result.details.push({ phone: w.phone, reference: w.ref, status: `יובאו ${w.matched.length} עסקאות` });
   }
   if (newTx.length) await prisma.transaction.createMany({ data: newTx, skipDuplicates: true });
+
+  // --- Single payments applied to the contact's open debts ---------------------
+  for (const a of toApply) {
+    const r = a.r;
+    const numTransaction = s(r.NumTransaction) ?? s(r.Id);
+    if (!numTransaction || txSeen.has(numTransaction)) {
+      result.details.push({ phone: a.phone, reference: a.ref, status: "העסקה כבר קיימת במערכת" });
+      continue;
+    }
+    txSeen.add(numTransaction);
+    const total = Number(r.Total ?? 0) / 100;
+    const bal = debtBal.get(a.contactId)!;
+    const doc = firstDoc(r.DocumentsDetails);
+    const note = `חלק מעסקת קשר ${numTransaction} (סה"כ ${total})`;
+    const base = (obligationId: number, amount: number, withNum: boolean): Prisma.TransactionUncheckedCreateInput => ({
+      obligationId,
+      contactId: a.contactId,
+      source: "api",
+      kesherNumTransaction: withNum ? numTransaction : null,
+      kesherObligationReference: a.ref,
+      uniqNum: withNum ? s(r.Uniq) : null,
+      amount,
+      amountIls: amount,
+      exchangeRate: 1,
+      currency: 1,
+      transactionDate: r.TranDate ? new Date(String(r.TranDate)) : new Date(),
+      transactionType: transactionTypeToEnum(r.TransactionType),
+      chargeOptionType: chargeOptionToEnum(r.ChargeOptionType),
+      statusCode: Number(r.StatusCode),
+      statusText: s(r.Status),
+      cardLast4: last4(r.NumCard),
+      cardExpiry: s(r.ExpireDate),
+      authNum: s(r.OKNum),
+      receiptDocNumber: doc.docNum ?? s(r.DocNumber),
+      receiptLink: doc.pdf,
+      comment: note,
+      kind: "income",
+    });
+    let left = total;
+    let first = true;
+    for (const [debtId, room] of bal) {
+      if (left <= 0.004) break;
+      if (room <= 0.004) continue;
+      const part = Math.round(Math.min(room, left) * 100) / 100;
+      await prisma.transaction.create({ data: base(debtId, part, first) });
+      first = false;
+      bal.set(debtId, Math.round((room - part) * 100) / 100);
+      left = Math.round((left - part) * 100) / 100;
+    }
+    if (left > 0.004) {
+      // More than the debts: the remainder is its own paid, one-time obligation.
+      const shell = await prisma.obligation.create({
+        data: {
+          kind: "income",
+          contactId: a.contactId,
+          kesherObligationReference: first ? a.ref : null,
+          chargeType: "onetime",
+          recurringAmount: left,
+          currency: 1,
+          numPayments: 1,
+          startDate: r.TranDate ? new Date(String(r.TranDate)) : new Date(),
+          status: "finished",
+          paymentMethod: chargeOptionToEnum(r.ChargeOptionType),
+          comment: `יובא מקשר (אסמכתא ${a.ref})`,
+        },
+      });
+      await prisma.transaction.create({ data: base(shell.id, left, first) });
+    }
+    result.transactionsImported++;
+    result.matched++;
+    result.details.push({ phone: a.phone, reference: a.ref, status: `הורד מחוב קיים (${total} ₪)` });
+  }
 
   return result;
 }
