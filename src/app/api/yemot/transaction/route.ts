@@ -72,15 +72,15 @@ function allowedCaller(phone: string | null): boolean {
   return !!n && list.includes(n);
 }
 
-// A new card is never typed on the phone. Instead Kesher's secure hosted page is linked and
-// mailed (to the donor when he has an e-mail, otherwise to the operator); the donor types the
-// card there and only a token comes back to the site.
-// TEMPORARILY DISABLED: adding a card by phone says "error" for now (the e-mailed secure-link flow
-// is kept below as sendCardLinkByMail and can be switched back on).
+// A new card is never typed into our system. The call is handed to the secure clearing extension
+// 5/5 (Yemot's built-in credit-card extension, which talks to Kesher directly); the payment reaches
+// the site through Kesher's webhook. Yemot does not carry the typed values over, so the donor
+// types the phone and the amount again there.
+// (The older e-mailed secure-link flow is kept below as sendCardLinkByMail, disabled.)
 async function sendCardLink(_contact: unknown) {
   void _contact;
   void sendCardLinkByMail;
-  return finish("שגיאה. הוספת כרטיס אינה זמינה כרגע");
+  return reply(`id_list_message=${say("מעביר לסליקה מאובטחת. יש להקיש שוב את מספר הטלפון של התורם ואת הסכום")}&go_to_folder=/5/5`);
 }
 
 async function sendCardLinkByMail(contact: { id: number; firstName: string | null; lastName: string | null; email: string | null; phone: string | null; tz: string | null }) {
@@ -372,7 +372,7 @@ export async function GET(req: Request) {
     const card = contact.creditCards.find((c) => c.token && !looksLikeCardNumber(c.token));
     const methodMenu = card
       ? "למזומן הקש 1, לשיק הקש 2, להעברה בנקאית הקש 3, לכרטיס אשראי שמור הקש 4, לכרטיס אשראי חדש הקש 5"
-      : "למזומן הקש 1, לשיק הקש 2, להעברה בנקאית הקש 3, לכרטיס אשראי הקש 4";
+      : "למזומן הקש 1, לשיק הקש 2, להעברה בנקאית הקש 3, לכרטיס אשראי הקש 4, לכרטיס אשראי חדש הקש 5";
     let m: (typeof METHODS)[string] | undefined;
     for (let i = 0; i < 10 && !m; i++) {
       const key = i === 0 ? "method" : `method${i}`;
