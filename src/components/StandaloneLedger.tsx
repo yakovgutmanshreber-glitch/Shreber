@@ -20,6 +20,9 @@ interface Obligation {
   status: string;
   paymentMethod: string;
   startDate: string;
+  payerName?: string | null;
+  payerPhone?: string | null;
+  comment?: string | null;
   category: { category: string } | null;
   _count: { transactions: number };
 }
@@ -59,6 +62,7 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
   const [txOpen, setTxOpen] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [catFilter, setCatFilter] = useState("");
+  const [search, setSearch] = useState("");
   const [editTx, setEditTx] = useState<Transaction | null>(null);
   // The obligation whose transactions are being viewed (fetched on click).
   const [detail, setDetail] = useState<ObligationDetail | null>(null);
@@ -101,8 +105,46 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
       ...transactions.map((t) => txCategory(t)),
     ].filter(Boolean)),
   ].sort((a, b) => String(a).localeCompare(String(b), "he")) as string[];
-  const shown = catFilter ? obligations.filter((o) => o.category?.category === catFilter) : obligations;
-  const shownTx = catFilter ? transactions.filter((t) => txCategory(t) === catFilter) : transactions;
+  // Free-text search over every visible field, then newest-first by date.
+  const words = search.trim().split(/\s+/).filter(Boolean);
+  const matches = (hay: string) => words.every((w) => hay.includes(w));
+  const byDate = (x: string, y: string) => new Date(y).getTime() - new Date(x).getTime();
+  const shown = obligations
+    .filter((o) => !catFilter || o.category?.category === catFilter)
+    .filter((o) =>
+      matches(
+        [
+          o.category?.category,
+          o.payerName,
+          o.payerPhone,
+          o.comment,
+          String(Number(o.recurringAmount)),
+          formatDate(o.startDate),
+          statusLabel(PAYMENT_METHOD, o.paymentMethod),
+        ]
+          .filter(Boolean)
+          .join(" "),
+      ),
+    )
+    .sort((x, y) => byDate(x.startDate, y.startDate));
+  const shownTx = transactions
+    .filter((t) => !catFilter || txCategory(t) === catFilter)
+    .filter((t) =>
+      matches(
+        [
+          t.contact ? `${t.contact.firstName} ${t.contact.lastName ?? ""}` : "",
+          txCategory(t),
+          t.transferredTo,
+          t.comment,
+          String(Number(t.amount)),
+          formatDate(t.transactionDate),
+          statusLabel(PAYMENT_METHOD, t.chargeOptionType),
+        ]
+          .filter(Boolean)
+          .join(" "),
+      ),
+    )
+    .sort((x, y) => byDate(x.transactionDate, y.transactionDate));
 
   const totalObl = shown
     .filter((o) => o.status === "active")
@@ -151,7 +193,14 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
         ) : (
           <span />
         )}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="search"
+            className="input max-w-[16rem] !py-1.5 text-sm"
+            placeholder="🔍 חיפוש (שם, קטגוריה, סכום, תאריך, הערה…)"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
           <label className="text-sm text-gray-500">קטגוריה</label>
           <select
             className="input max-w-[16rem] !py-1.5 text-sm"
@@ -171,7 +220,7 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
       {loading ? (
         <div className="card p-8 text-center text-gray-400">טוען…</div>
       ) : shown.length === 0 ? (
-        <EmptyState message="אין התחייבויות" />
+        <EmptyState message={search || catFilter ? "אין התחייבויות תואמות" : "אין התחייבויות"} />
       ) : (
         <div className="card overflow-x-auto">
           <table className="w-full">
