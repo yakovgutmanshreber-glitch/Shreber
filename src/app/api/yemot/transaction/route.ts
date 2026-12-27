@@ -3,6 +3,7 @@ import { kesher, looksLikeCardNumber } from "@/lib/kesher/client";
 import { normalizePhone } from "@/lib/yemot/sync";
 import { convertToIls } from "@/lib/currency";
 import { sendMail } from "@/lib/mail";
+import { applyShellToDebts } from "@/lib/payment-allocation";
 import type { Prisma } from "@prisma/client";
 
 // Phone-entered transactions: a Yemot HaMashiach "api" extension calls this URL
@@ -521,6 +522,16 @@ export async function GET(req: Request) {
     if (hokDeclinedFirst) return finish("הוראת הקבע נוצרה אך החיוב הראשון נדחה. בדוק באתר");
     if (plan === "hok") return finish(`נוצרה הוראת קבע של ${amount} ${cur.name} לחודש מאת ${donorName}. תודה`);
     if (plan === "installments") return finish(`נרשם חיוב של ${amount} ${cur.name} ב ${planN} תשלומים מאת ${donorName}. תודה`);
+    // Money that comes in from a contact who has an open debt is taken OFF that debt (oldest first).
+    let offDebt = 0;
+    if (plan === "single" && cur.code === 1) {
+      try {
+        offDebt = await applyShellToDebts(obligation.id, contact.id);
+      } catch {
+        /* nothing to apply — the payment stays as recorded */
+      }
+    }
+    if (offDebt > 0) return finish(`נרשמו ${amount} ${cur.name} מאת ${donorName}. הסכום ירד מהחוב. תודה`);
     return finish(`נרשמו ${amount} ${cur.name} מאת ${donorName}. תודה`);
   } catch {
     return finish("אירעה שגיאה. לא נרשם דבר. נסה שוב");
