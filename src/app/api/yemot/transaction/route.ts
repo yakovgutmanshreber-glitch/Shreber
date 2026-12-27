@@ -146,11 +146,11 @@ async function sendCardLinkByMail(contact: { id: number; firstName: string | nul
 
 // Extension 5/3: an income typed on the phone. NOT linked to any contact — it shows up under
 // הכנסות, with the payer's name (when the phone is a known contact) and phone in the comment.
-async function handleIncome(q: URLSearchParams) {
+async function handleIncome(q: URLSearchParams, forceAnonymous = false) {
   try {
     const rawDonor = (q.get("donor") ?? "").replace(/\D/g, "");
     // "0" = an income by credit card with no name: straight to the secure clearing, recorded in הכנסות only.
-    const anonymous = rawDonor === "0";
+    const anonymous = forceAnonymous || rawDonor === "0";
     const digits = normalizePhone(q.get("donor"));
     if (!anonymous && (!digits || digits.length < 9)) {
       return ask("הקש את מספר הטלפון של המשלם, ובסיום סולמית. להכנסה בכרטיס אשראי בלי שם הקש אפס וסולמית", "donor", 10, 1, "No");
@@ -307,6 +307,7 @@ export async function GET(req: Request) {
   if (!allowedCaller(q.get("ApiPhone"))) return finish("המספר שלך אינו מורשה לבצע פעולה זו");
 
   if (q.get("mode") === "income") return handleIncome(q);
+  if (q.get("mode") === "incomecard") return handleIncome(q, true);
   if (q.get("mode") === "info") return handleInfo(q);
 
   try {
