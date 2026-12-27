@@ -1,3 +1,4 @@
+import { WebhookLogPanel } from "./WebhookLogPanel";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { getKesherConfigStatus } from "@/lib/kesher/client";
@@ -58,6 +59,12 @@ export default async function SettingsPage() {
       <div className="card p-6">
         <h2 className="mb-4 text-lg font-bold">משיכת עסקאות מקשר</h2>
         <KesherSyncPanel />
+      </div>
+
+      {/* Latest raw Kesher webhook messages */}
+      <div className="card p-6">
+        <h2 className="mb-4 text-lg font-bold">הודעות אחרונות מקשר (Webhook)</h2>
+        <WebhookLogPanel />
       </div>
 
       {/* Currency exchange rates */}
