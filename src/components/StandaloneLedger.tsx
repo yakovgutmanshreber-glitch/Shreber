@@ -22,6 +22,7 @@ interface Obligation {
   startDate: string;
   payerName?: string | null;
   payerPhone?: string | null;
+  kesherObligationReference?: string | null;
   comment?: string | null;
   category: { category: string } | null;
   _count: { transactions: number };
@@ -35,6 +36,8 @@ interface Transaction {
   transactionType: string;
   source: string;
   transferredTo: string | null;
+  kesherObligationReference?: string | null;
+  kesherNumTransaction?: string | null;
   comment: string | null;
   chargeOptionType: string;
   categoryId: number | null;
@@ -63,6 +66,7 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
   const [bulkOpen, setBulkOpen] = useState(false);
   const [catFilter, setCatFilter] = useState("");
   const [search, setSearch] = useState("");
+  const [dateAsc, setDateAsc] = useState(false);
   const [editTx, setEditTx] = useState<Transaction | null>(null);
   // The obligation whose transactions are being viewed (fetched on click).
   const [detail, setDetail] = useState<ObligationDetail | null>(null);
@@ -108,7 +112,8 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
   // Free-text search over every visible field, then newest-first by date.
   const words = search.trim().split(/\s+/).filter(Boolean);
   const matches = (hay: string) => words.every((w) => hay.includes(w));
-  const byDate = (x: string, y: string) => new Date(y).getTime() - new Date(x).getTime();
+  const byDate = (x: string, y: string) =>
+    dateAsc ? new Date(x).getTime() - new Date(y).getTime() : new Date(y).getTime() - new Date(x).getTime();
   const shown = obligations
     .filter((o) => !catFilter || o.category?.category === catFilter)
     .filter((o) =>
@@ -118,6 +123,7 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
           o.payerName,
           o.payerPhone,
           o.comment,
+          o.kesherObligationReference,
           String(Number(o.recurringAmount)),
           formatDate(o.startDate),
           statusLabel(PAYMENT_METHOD, o.paymentMethod),
@@ -136,6 +142,8 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
           txCategory(t),
           t.transferredTo,
           t.comment,
+          t.kesherObligationReference,
+          t.kesherNumTransaction,
           String(Number(t.amount)),
           formatDate(t.transactionDate),
           statusLabel(PAYMENT_METHOD, t.chargeOptionType),
@@ -197,7 +205,7 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
           <input
             type="search"
             className="input max-w-[16rem] !py-1.5 text-sm"
-            placeholder="🔍 חיפוש (שם, קטגוריה, סכום, תאריך, הערה…)"
+            placeholder="🔍 חיפוש (שם, קטגוריה, סכום, תאריך, אסמכתא, הערה…)"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -230,7 +238,10 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
                 <th className="th">סכום</th>
                 <th className="th">תשלומים</th>
                 <th className="th">אמצעי</th>
-                <th className="th">התחלה</th>
+                <th className="th">אסמכתא קשר</th>
+                <th className="th cursor-pointer select-none" onClick={() => setDateAsc((v) => !v)} title="מיון לפי תאריך">
+                  התחלה {dateAsc ? "▲" : "▼"}
+                </th>
                 <th className="th">עסקאות</th>
                 <th className="th">סטטוס</th>
                 <th className="th"></th>
@@ -247,6 +258,7 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
                   <td className="td">{formatMoney(o.recurringAmount, o.currency, o.amountIls)}</td>
                   <td className="td">{o.numPayments === 9999 ? "ללא הגבלה" : o.numPayments}</td>
                   <td className="td">{statusLabel(PAYMENT_METHOD, o.paymentMethod)}</td>
+                  <td className="td num text-xs text-gray-500" dir="ltr">{o.kesherObligationReference || "—"}</td>
                   <td className="td">{formatDate(o.startDate)}</td>
                   <td className="td">{o._count.transactions}</td>
                   <td className="td">
@@ -267,12 +279,15 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
             <table className="w-full">
               <thead className="border-b border-gray-200 bg-gray-50">
                 <tr>
-                  <th className="th">תאריך</th>
+                  <th className="th cursor-pointer select-none" onClick={() => setDateAsc((v) => !v)} title="מיון לפי תאריך">
+                    תאריך {dateAsc ? "▲" : "▼"}
+                  </th>
                   <th className="th">לקוח</th>
                   <th className="th">קטגוריה</th>
                   <th className="th">סכום</th>
                   <th className="th">{kind === "expense" ? "עבר ל" : "עבר מי"}</th>
                   <th className="th">אמצעי</th>
+                  <th className="th">אסמכתא קשר</th>
                   <th className="th">הערה</th>
                   <th className="th"></th>
                 </tr>
@@ -288,10 +303,13 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
                     <td className="td">{formatMoney(t.amount, t.currency, t.amountIls)}</td>
                     <td className="td text-gray-600">{t.transferredTo || "—"}</td>
                     <td className="td text-gray-500">{statusLabel(PAYMENT_METHOD, t.chargeOptionType)}</td>
+                    <td className="td num text-xs text-gray-500" dir="ltr">
+                      {t.kesherObligationReference || t.kesherNumTransaction || "—"}
+                    </td>
                     <td className="td text-gray-500">{t.comment || ""}</td>
                     <td className="td whitespace-nowrap text-left">
                       {t.source === "api" ? (
-                        (t as { kesherNumTransaction?: string | null }).kesherNumTransaction ? (
+                        t.kesherNumTransaction ? (
                           <ConfirmButton
                             className="text-sm text-red-600 hover:underline"
                             message="לבטל את החיוב בקשר ולמחוק את העסקה?"
