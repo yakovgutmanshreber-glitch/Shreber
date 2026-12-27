@@ -1,5 +1,6 @@
 "use client";
 
+import { EmailToInput } from "@/components/EmailToInput";
 import { isHiddenDonation, stripHideMark, withHideMark } from "@/lib/donation-hidden";
 import { confirmDialog, uiAlert } from "@/components/AppDialog";
 import { useCallback, useEffect, useState } from "react";
@@ -687,14 +688,14 @@ export default function SpecialDonationsPage() {
             </p>
             {printFor.mode === "email" ? (
               <>
-                <input
-                  type="email"
-                  dir="ltr"
-                  className="input mt-3 w-full text-sm"
-                  placeholder="כתובת מייל (ריק = אליי)"
-                  value={emailTo}
-                  onChange={(e) => setEmailTo(e.target.value)}
-                />
+                <div className="mt-3">
+                  <EmailToInput
+                    className="input w-full text-sm"
+                    placeholder="כתובת מייל או שם תורם (ריק = אליי)"
+                    value={emailTo}
+                    onChange={setEmailTo}
+                  />
+                </div>
                 <button
                   className="btn-primary mt-2 w-full"
                   disabled={emailBusy || printMatches(printRows()).length === 0}

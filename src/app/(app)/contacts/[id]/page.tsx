@@ -1,6 +1,7 @@
 "use client";
 
 import { confirmDialog, uiAlert } from "@/components/AppDialog";
+import { EmailToInput } from "@/components/EmailToInput";
 import { useEffect, useState, useCallback, useRef, use } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -1238,15 +1239,7 @@ function ContactEmailForm({
       )}
       <div>
         <label className="label">אל</label>
-        <input
-          type="email"
-          className="input"
-          dir="ltr"
-          value={to}
-          onChange={(e) => setTo(e.target.value)}
-          placeholder="name@example.com"
-          required
-        />
+        <EmailToInput value={to} onChange={setTo} required />
       </div>
       <div>
         <label className="label">נושא</label>
@@ -1384,14 +1377,7 @@ function SimchaForm({
       <div className="space-y-4">
         <div>
           <label className="label">אל</label>
-          <input
-            type="email"
-            className="input"
-            dir="ltr"
-            value={to}
-            onChange={(e) => setTo(e.target.value)}
-            placeholder="name@example.com"
-          />
+          <EmailToInput value={to} onChange={setTo} />
         </div>
         <div className="flex justify-end">
           {mode === "fields" ? (
@@ -1568,14 +1554,7 @@ function StatementForm({
       <div className="space-y-4">
         <div>
           <label className="label">אל</label>
-          <input
-            type="email"
-            className="input"
-            dir="ltr"
-            value={to}
-            onChange={(e) => setTo(e.target.value)}
-            placeholder="name@example.com"
-          />
+          <EmailToInput value={to} onChange={setTo} />
         </div>
         <p className="text-sm text-slate-500">
           הדוח מרכז את התשלומים של איש הקשר לפי קטגוריה (שולם / התחייבות / נשאר), ונשלח כמייל מעוצב.
