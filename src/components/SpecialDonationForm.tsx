@@ -328,7 +328,8 @@ export function SpecialDonationForm({
                 ? contacts.filter((c) => words.every((w) => `${fullName(c)} ${c.phone ?? ""}`.includes(w))).slice(0, 8)
                 : [];
               return (
-                <div key={i} className="flex items-start gap-2">
+                <div key={i} className="rounded-lg bg-slate-50 p-2">
+                  <div className="flex items-start gap-2">
                   <div className="relative flex-1">
                     {x.contact ? (
                       <div className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-sm">
@@ -362,13 +363,6 @@ export function SpecialDonationForm({
                       </>
                     )}
                   </div>
-                  <div className="w-32">
-                    <AmountInput className="input" value={x.amount} onChange={(n) => patchExtra(i, { amount: n })} />
-                  </div>
-                  <div className="w-28">
-                    <AmountInput className="input" value={x.paid} onChange={(n) => patchExtra(i, { paid: n })} />
-                  </div>
-                  <PayMethodBoxes value={x.method} onChange={(m) => patchExtra(i, { method: m })} />
                   <button
                     type="button"
                     className="px-2 py-2 text-sm text-red-600 hover:underline"
@@ -376,6 +370,18 @@ export function SpecialDonationForm({
                   >
                     ✕
                   </button>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-end gap-2">
+                    <div className="w-28">
+                      <label className="text-xs text-gray-500">סכום</label>
+                      <AmountInput className="input" value={x.amount} onChange={(n) => patchExtra(i, { amount: n })} />
+                    </div>
+                    <div className="w-28">
+                      <label className="text-xs text-gray-500">שולם</label>
+                      <AmountInput className="input" value={x.paid} onChange={(n) => patchExtra(i, { paid: n })} />
+                    </div>
+                    <PayMethodBoxes value={x.method} onChange={(m) => patchExtra(i, { method: m })} />
+                  </div>
                 </div>
               );
             })}
