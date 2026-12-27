@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { isHiddenDonation } from "@/lib/donation-hidden";
 import { handler, serialize, ApiError } from "@/lib/api";
 import { contactSchema } from "@/lib/schemas";
 import { rememberOption } from "@/lib/list-options";
@@ -25,6 +26,8 @@ export const GET = handler(async (_req, ctx) => {
     },
   });
   if (!contact) throw new ApiError("איש קשר לא נמצא", 404);
+  // Donations marked "לא להעלות לאיש קשר" stay off the card.
+  contact.specialDonations = contact.specialDonations.filter((d) => !isHiddenDonation(d.note));
   return serialize(contact);
 });
 

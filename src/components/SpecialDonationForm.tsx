@@ -1,5 +1,6 @@
 "use client";
 
+import { isHiddenDonation, stripHideMark, withHideMark } from "@/lib/donation-hidden";
 import { useState } from "react";
 import { api } from "@/lib/client";
 import { CURRENCY } from "@/lib/constants";
@@ -60,8 +61,9 @@ export function SpecialDonationForm({
     currency: record?.currency ?? 1,
     donationType: record?.donationType ?? "",
     entryDate: (record?.entryDate ?? new Date().toISOString()).slice(0, 10),
-    note: record?.note ?? "",
+    note: stripHideMark(record?.note),
   });
+  const [hideFromContact, setHideFromContact] = useState(isHiddenDonation(record?.note));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [contactQuery, setContactQuery] = useState("");
@@ -94,7 +96,12 @@ export function SpecialDonationForm({
     if (!form.categoryId) return setError("יש לבחור קטגוריה");
     setSaving(true);
     try {
-      const body = { ...form, contactId: Number(form.contactId), categoryId: Number(form.categoryId) };
+      const body = {
+        ...form,
+        note: withHideMark(form.note, hideFromContact),
+        contactId: Number(form.contactId),
+        categoryId: Number(form.categoryId),
+      };
       if (record) await api(`/api/special-donations/${record.id}`, { method: "PATCH", body });
       else await api("/api/special-donations", { method: "POST", body });
       onSaved();
@@ -261,6 +268,10 @@ export function SpecialDonationForm({
           onChange={(e) => set("note", e.target.value)}
         />
       </div>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={hideFromContact} onChange={(e) => setHideFromContact(e.target.checked)} />
+        לא להעלות לאיש קשר (לא יופיע בכרטיס של איש הקשר)
+      </label>
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
       <div className="flex justify-end gap-2">
         <button type="button" className="btn-secondary" onClick={onCancel}>

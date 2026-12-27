@@ -1,5 +1,6 @@
 "use client";
 
+import { isHiddenDonation, stripHideMark, withHideMark } from "@/lib/donation-hidden";
 import { confirmDialog, uiAlert } from "@/components/AppDialog";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -519,7 +520,12 @@ export default function SpecialDonationsPage() {
                         </td>
                         <td className="td">{formatCurrency(r.amount, r.currency)}</td>
                         <td className="td">{formatDate(r.entryDate)}</td>
-                        <td className="td text-gray-500">{r.note ?? "—"}</td>
+                        <td className="td text-gray-500">
+                          {isHiddenDonation(r.note) && (
+                            <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">ללא כרטיס</span>
+                          )}
+                          {stripHideMark(r.note) || (isHiddenDonation(r.note) ? "" : "—")}
+                        </td>
                         <td className="td">
                           <button
                             type="button"
