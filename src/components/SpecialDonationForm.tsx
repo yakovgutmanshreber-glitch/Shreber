@@ -69,6 +69,10 @@ export function SpecialDonationForm({
   const [contactQuery, setContactQuery] = useState("");
   const [hitLimit, setHitLimit] = useState(30);
   const [hitIdx, setHitIdx] = useState(0);
+  // Extra people on the same card (new records only): each is saved as its own row, with its own amount.
+  const [extras, setExtras] = useState<{ contact: ContactLite | null; query: string; amount: number }[]>([]);
+  const patchExtra = (i: number, p: Partial<{ contact: ContactLite | null; query: string; amount: number }>) =>
+    setExtras((xs) => xs.map((x, j) => (j === i ? { ...x, ...p } : x)));
   const set = (k: keyof typeof form, v: unknown) => setForm((f) => ({ ...f, [k]: v }));
 
   const selectedContact = contacts.find((c) => c.id === form.contactId);
@@ -94,6 +98,7 @@ export function SpecialDonationForm({
     setError(null);
     if (!form.contactId) return setError("יש לבחור איש קשר");
     if (!form.categoryId) return setError("יש לבחור קטגוריה");
+    if (extras.some((x) => !x.contact)) return setError("יש אנשי קשר נוספים שלא נבחרו — בחר או הסר אותם");
     setSaving(true);
     try {
       const body = {
@@ -103,7 +108,15 @@ export function SpecialDonationForm({
         categoryId: Number(form.categoryId),
       };
       if (record) await api(`/api/special-donations/${record.id}`, { method: "PATCH", body });
-      else await api("/api/special-donations", { method: "POST", body });
+      else {
+        await api("/api/special-donations", { method: "POST", body });
+        for (const x of extras) {
+          await api("/api/special-donations", {
+            method: "POST",
+            body: { ...body, contactId: x.contact!.id, amount: x.amount },
+          });
+        }
+      }
       onSaved();
     } catch (err) {
       setError(err instanceof Error ? err.message : "שגיאה");
@@ -268,6 +281,78 @@ export function SpecialDonationForm({
           onChange={(e) => set("note", e.target.value)}
         />
       </div>
+      {!record && (
+        <div className="rounded-lg border border-slate-200 p-3">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-sm font-semibold">אנשי קשר נוספים באותו כרטיס</span>
+            <button
+              type="button"
+              className="text-sm text-brand-600 hover:underline"
+              onClick={() => setExtras((xs) => [...xs, { contact: null, query: "", amount: form.amount }])}
+            >
+              + הוסף איש קשר
+            </button>
+          </div>
+          {extras.length === 0 && (
+            <p className="text-xs text-gray-400">כל איש קשר יירשם כשורה נפרדת בגליון, עם אותם פרטים (לרגל, סוג, תאריך, הערה) וסכום משלו.</p>
+          )}
+          <div className="space-y-2">
+            {extras.map((x, i) => {
+              const words = x.query.trim().split(/\s+/).filter(Boolean);
+              const hits = words.length
+                ? contacts.filter((c) => words.every((w) => `${fullName(c)} ${c.phone ?? ""}`.includes(w))).slice(0, 8)
+                : [];
+              return (
+                <div key={i} className="flex items-start gap-2">
+                  <div className="relative flex-1">
+                    {x.contact ? (
+                      <div className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-sm">
+                        <span>{fullName(x.contact)}</span>
+                        <button type="button" className="text-xs text-red-600 hover:underline" onClick={() => patchExtra(i, { contact: null })}>
+                          שנה
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <input
+                          className="input"
+                          placeholder="חפש איש קשר…"
+                          value={x.query}
+                          onChange={(e) => patchExtra(i, { query: e.target.value })}
+                        />
+                        {hits.length > 0 && (
+                          <div className="absolute z-20 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-lift">
+                            {hits.map((c) => (
+                              <button
+                                key={c.id}
+                                type="button"
+                                className="block w-full px-3 py-2 text-right text-sm hover:bg-slate-50"
+                                onClick={() => patchExtra(i, { contact: c, query: "" })}
+                              >
+                                {fullName(c)}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                  <div className="w-32">
+                    <AmountInput className="input" value={x.amount} onChange={(n) => patchExtra(i, { amount: n })} />
+                  </div>
+                  <button
+                    type="button"
+                    className="px-2 py-2 text-sm text-red-600 hover:underline"
+                    onClick={() => setExtras((xs) => xs.filter((_, j) => j !== i))}
+                  >
+                    ✕
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={hideFromContact} onChange={(e) => setHideFromContact(e.target.checked)} />
         לא להעלות לאיש קשר (לא יופיע בכרטיס של איש הקשר)
