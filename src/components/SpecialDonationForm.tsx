@@ -310,13 +310,15 @@ export function SpecialDonationForm({
         <div className="rounded-lg border border-slate-200 p-3">
           <div className="mb-2 flex items-center justify-between">
             <span className="text-sm font-semibold">אנשי קשר נוספים באותו כרטיס</span>
-            <button
+            {extras.length === 0 && (
+              <button
               type="button"
               className="text-sm text-brand-600 hover:underline"
               onClick={() => setExtras((xs) => [...xs, { contact: null, query: "", amount: form.amount, paid: 0, method: "", note: "", currency: form.currency }])}
             >
               + הוסף איש קשר
             </button>
+            )}
           </div>
           {extras.length === 0 && (
             <p className="text-xs text-gray-400">כל איש קשר יירשם כשורה נפרדת בגליון, עם אותם פרטים (לרגל, סוג, תאריך, הערה) וסכום משלו. ליד כל סכום: כמה שולם ובאיזה אמצעי.</p>
@@ -402,6 +404,15 @@ export function SpecialDonationForm({
               );
             })}
           </div>
+          {extras.length > 0 && (
+            <button
+              type="button"
+              className="mt-3 text-sm font-semibold text-brand-600 hover:underline"
+              onClick={() => setExtras((xs) => [...xs, { contact: null, query: "", amount: form.amount, paid: 0, method: "", note: "", currency: form.currency }])}
+            >
+              + הוסף איש קשר
+            </button>
+          )}
         </div>
       )}
       <label className="flex items-center gap-2 text-sm">
