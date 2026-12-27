@@ -211,10 +211,15 @@ export async function reassignPayment(txId: number, targetId: number): Promise<s
  * obligation, its paid transactions are applied to the contact's open debts — the chosen debt first,
  * then oldest-first. Whatever is left over stays on the record. Returns how much was applied (₪).
  */
-export async function applyShellToDebts(shellId: number, contactId: number, priorityId?: number): Promise<number> {
+export async function applyShellToDebts(
+  shellId: number,
+  contactId: number,
+  priorityId?: number,
+  opts: { force?: boolean } = {},
+): Promise<number> {
   const shell = await prisma.obligation.findUnique({ where: { id: shellId }, include: { transactions: true } });
   if (!shell || shell.contactId !== contactId) throw new Error("ההתחייבות לא משויכת לאיש הקשר");
-  if (shell.status !== "finished" && (shell.kesherObligationReference || shell.chargeType !== "onetime"))
+  if (!opts.force && shell.status !== "finished" && (shell.kesherObligationReference || shell.chargeType !== "onetime"))
     throw new Error("אפשר להוריד מחוב רק התחייבות שהסתיימה, או הכנסה חד-פעמית שאינה הוראת קבע");
   let debts = await openDebts(contactId, shellId);
   if (priorityId) debts = [...debts.filter((d) => d.id === priorityId), ...debts.filter((d) => d.id !== priorityId)];

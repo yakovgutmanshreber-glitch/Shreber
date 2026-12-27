@@ -526,7 +526,7 @@ export async function GET(req: Request) {
     let offDebt = 0;
     if (plan === "single" && cur.code === 1) {
       try {
-        offDebt = await applyShellToDebts(obligation.id, contact.id);
+        offDebt = await applyShellToDebts(obligation.id, contact.id, undefined, { force: true });
       } catch {
         /* nothing to apply — the payment stays as recorded */
       }
