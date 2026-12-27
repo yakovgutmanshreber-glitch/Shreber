@@ -1,7 +1,7 @@
 "use client";
 
 import { EmailToInput } from "@/components/EmailToInput";
-import { isHiddenDonation, stripHideMark, withHideMark } from "@/lib/donation-hidden";
+import { isHiddenDonation, cleanNote, parsePaid, PAID_METHODS } from "@/lib/donation-hidden";
 import { confirmDialog, uiAlert } from "@/components/AppDialog";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -477,6 +477,7 @@ export default function SpecialDonationsPage() {
                       <th className="th">לרגל</th>
                       <th className="th">סוג</th>
                       <th className="th">סכום</th>
+                      <th className="th">שולם</th>
                       <th className="th">תאריך</th>
                       <th className="th">הערה</th>
                       <th className="th">נכנס לגיליון</th>
@@ -520,12 +521,25 @@ export default function SpecialDonationsPage() {
                           </select>
                         </td>
                         <td className="td">{formatCurrency(r.amount, r.currency)}</td>
+                        <td className="td whitespace-nowrap">
+                          {(() => {
+                            const p = parsePaid(r.note);
+                            return p && (p.paid > 0 || p.method) ? (
+                              <span className={p.paid >= Number(r.amount) && p.paid > 0 ? "text-green-700" : "text-amber-700"}>
+                                {formatCurrency(p.paid, r.currency)}
+                                {p.method ? ` · ${PAID_METHODS[p.method] ?? p.method}` : ""}
+                              </span>
+                            ) : (
+                              <span className="text-gray-300">—</span>
+                            );
+                          })()}
+                        </td>
                         <td className="td">{formatDate(r.entryDate)}</td>
                         <td className="td text-gray-500">
                           {isHiddenDonation(r.note) && (
                             <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">ללא כרטיס</span>
                           )}
-                          {stripHideMark(r.note) || (isHiddenDonation(r.note) ? "" : "—")}
+                          {cleanNote(r.note) || (isHiddenDonation(r.note) ? "" : "—")}
                         </td>
                         <td className="td">
                           <button

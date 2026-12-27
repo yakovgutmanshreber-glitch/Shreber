@@ -1,6 +1,6 @@
 "use client";
 
-import { isHiddenDonation, stripHideMark, withHideMark } from "@/lib/donation-hidden";
+import { isHiddenDonation, cleanNote, parsePaid, composeNote, PAID_METHODS } from "@/lib/donation-hidden";
 import { useState } from "react";
 import { api } from "@/lib/client";
 import { CURRENCY } from "@/lib/constants";
@@ -30,6 +30,19 @@ export interface DonationRecord {
 type ContactLite = DonationContactLite;
 type Gilyon = DonationCategoryLite;
 type Row = DonationRecord;
+
+function PayMethodBoxes({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
+      {Object.entries(PAID_METHODS).map(([k, l]) => (
+        <label key={k} className="flex items-center gap-1">
+          <input type="checkbox" checked={value === k} onChange={() => onChange(value === k ? "" : k)} />
+          {l}
+        </label>
+      ))}
+    </div>
+  );
+}
 
 const fullName = (c: { firstName: string; lastName: string | null }) =>
   `${c.firstName}${c.lastName ? " " + c.lastName : ""}`;
@@ -61,8 +74,10 @@ export function SpecialDonationForm({
     currency: record?.currency ?? 1,
     donationType: record?.donationType ?? "",
     entryDate: (record?.entryDate ?? new Date().toISOString()).slice(0, 10),
-    note: stripHideMark(record?.note),
+    note: cleanNote(record?.note),
   });
+  const [paid, setPaid] = useState(parsePaid(record?.note)?.paid ?? 0);
+  const [payMethod, setPayMethod] = useState(parsePaid(record?.note)?.method ?? "");
   const [hideFromContact, setHideFromContact] = useState(isHiddenDonation(record?.note));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -70,8 +85,8 @@ export function SpecialDonationForm({
   const [hitLimit, setHitLimit] = useState(30);
   const [hitIdx, setHitIdx] = useState(0);
   // Extra people on the same card (new records only): each is saved as its own row, with its own amount.
-  const [extras, setExtras] = useState<{ contact: ContactLite | null; query: string; amount: number }[]>([]);
-  const patchExtra = (i: number, p: Partial<{ contact: ContactLite | null; query: string; amount: number }>) =>
+  const [extras, setExtras] = useState<{ contact: ContactLite | null; query: string; amount: number; paid: number; method: string }[]>([]);
+  const patchExtra = (i: number, p: Partial<{ contact: ContactLite | null; query: string; amount: number; paid: number; method: string }>) =>
     setExtras((xs) => xs.map((x, j) => (j === i ? { ...x, ...p } : x)));
   const set = (k: keyof typeof form, v: unknown) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -103,7 +118,7 @@ export function SpecialDonationForm({
     try {
       const body = {
         ...form,
-        note: withHideMark(form.note, hideFromContact),
+        note: composeNote(form.note, hideFromContact, paid, payMethod),
         contactId: Number(form.contactId),
         categoryId: Number(form.categoryId),
       };
@@ -113,7 +128,7 @@ export function SpecialDonationForm({
         for (const x of extras) {
           await api("/api/special-donations", {
             method: "POST",
-            body: { ...body, contactId: x.contact!.id, amount: x.amount },
+            body: { ...body, contactId: x.contact!.id, amount: x.amount, note: composeNote(form.note, hideFromContact, x.paid, x.method) },
           });
         }
       }
@@ -272,6 +287,16 @@ export function SpecialDonationForm({
           />
         </div>
       </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div>
+          <label className="label">כמה שולם</label>
+          <AmountInput className="input" value={paid} onChange={(n) => setPaid(n)} />
+        </div>
+        <div>
+          <label className="label">איך שולם</label>
+          <PayMethodBoxes value={payMethod} onChange={setPayMethod} />
+        </div>
+      </div>
       <div>
         <label className="label">הערה</label>
         <textarea
@@ -288,13 +313,13 @@ export function SpecialDonationForm({
             <button
               type="button"
               className="text-sm text-brand-600 hover:underline"
-              onClick={() => setExtras((xs) => [...xs, { contact: null, query: "", amount: form.amount }])}
+              onClick={() => setExtras((xs) => [...xs, { contact: null, query: "", amount: form.amount, paid: 0, method: "" }])}
             >
               + הוסף איש קשר
             </button>
           </div>
           {extras.length === 0 && (
-            <p className="text-xs text-gray-400">כל איש קשר יירשם כשורה נפרדת בגליון, עם אותם פרטים (לרגל, סוג, תאריך, הערה) וסכום משלו.</p>
+            <p className="text-xs text-gray-400">כל איש קשר יירשם כשורה נפרדת בגליון, עם אותם פרטים (לרגל, סוג, תאריך, הערה) וסכום משלו. ליד כל סכום: כמה שולם ובאיזה אמצעי.</p>
           )}
           <div className="space-y-2">
             {extras.map((x, i) => {
@@ -340,6 +365,10 @@ export function SpecialDonationForm({
                   <div className="w-32">
                     <AmountInput className="input" value={x.amount} onChange={(n) => patchExtra(i, { amount: n })} />
                   </div>
+                  <div className="w-28">
+                    <AmountInput className="input" value={x.paid} onChange={(n) => patchExtra(i, { paid: n })} />
+                  </div>
+                  <PayMethodBoxes value={x.method} onChange={(m) => patchExtra(i, { method: m })} />
                   <button
                     type="button"
                     className="px-2 py-2 text-sm text-red-600 hover:underline"
