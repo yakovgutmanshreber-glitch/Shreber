@@ -164,7 +164,8 @@ export function ObligationForm({
     api<ContactOption[]>("/api/contacts").then(setContacts).catch(() => {});
   }, [showContactSelect]);
 
-  const canApplyToDebt = isEdit && !obligation?.contactId && fixedContactId == null && !obligation?.kesherObligationReference;
+  const canApplyToDebt = isEdit && !obligation?.contactId && fixedContactId == null &&
+    (!obligation?.kesherObligationReference || String(obligation?.status) === "finished");
   useEffect(() => {
     if (!canApplyToDebt || !form.contactId) {
       setDebts([]);
@@ -282,6 +283,10 @@ export function ObligationForm({
   function submit(e: React.FormEvent) {
     e.preventDefault();
     // Editing a Kesher-tracked hok → ask first whether to also update Kesher.
+    if (isKesherTracked && canApplyToDebt && payMode === "debt") {
+      doSave(true); // closed in Kesher: local-only change, then the payment goes onto the debt
+      return;
+    }
     if (isKesherTracked && !wantsExtend) {
       setAskKesher(true);
       return;
