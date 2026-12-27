@@ -4,6 +4,7 @@ import { normalizePhone } from "@/lib/yemot/sync";
 import { convertToIls } from "@/lib/currency";
 import { sendMail } from "@/lib/mail";
 import { applyShellToDebts } from "@/lib/payment-allocation";
+import { transcribe, matchCategories } from "@/lib/yemot/category-voice";
 import type { Prisma } from "@prisma/client";
 
 // Phone-entered transactions: a Yemot HaMashiach "api" extension calls this URL
@@ -380,6 +381,44 @@ export async function GET(req: Request) {
       return ask("לשקלים הקש 1, לדולר הקש 2, לאירו הקש 3, ללירות שטרלינג הקש 4, לדולר קנדי הקש 5, לפרנק שוויצרי הקש 6", "currency", 1, 1, "No");
     }
 
+    // 2c) optional category, chosen by voice: record what you remember, hear up to 3 matches, press to choose.
+    let categoryId: number | undefined;
+    const wantCat = q.get("cat") ?? "";
+    if (!["1", "2"].includes(wantCat)) {
+      return ask("לקביעת קטגוריה הקש 1, להמשך בלי קטגוריה הקש 2", "cat", 1, 1, "No");
+    }
+    if (wantCat === "1") {
+      let decided = false;
+      for (let k = 0; k < 6 && !decided; k++) {
+        const recKey = `crec${k}`;
+        const rec = q.get(recKey) ?? "";
+        if (!rec) {
+          return reply(`read=${say("אמור אחרי הצליל את הקטגוריה")}=${recKey},no,record,/5/stt,,no,,,,5`);
+        }
+        const heard = await transcribe(rec);
+        const hits = heard ? await matchCategories(heard) : [];
+        if (hits.length === 0) {
+          const v = q.get(`cn${k}`) ?? "";
+          if (!["1", "2"].includes(v)) {
+            return ask("לא נמצאה קטגוריה מתאימה. להקלטה מחדש הקש 1, להמשך בלי קטגוריה הקש 2", `cn${k}`, 1, 1, "No");
+          }
+          if (v === "2") decided = true;
+          continue; // 1 = record again
+        }
+        const v = q.get(`cs${k}`) ?? "";
+        const menu =
+          hits.map((h, idx) => `ל${h.name} הקש ${idx + 1}`).join(", ") + ", להקלטה מחדש הקש 0, להמשך בלי קטגוריה הקש 9";
+        const okKeys = [...hits.map((_, idx) => String(idx + 1)), "0", "9"];
+        if (!okKeys.includes(v)) return ask(menu, `cs${k}`, 1, 1, "No");
+        if (v === "9") decided = true;
+        else if (v !== "0") {
+          categoryId = hits[Number(v) - 1].id;
+          decided = true;
+        }
+      }
+      if (!decided) return finish("אירעה שגיאה. נסה שוב");
+    }
+
     // 3) method. After "back" from the no-card menu the question is asked again under a
     // fresh name (method1, method2…) so an old answer can never be mistaken for the new one.
     const card = contact.creditCards.find((c) => c.token && !looksLikeCardNumber(c.token));
@@ -501,6 +540,7 @@ export async function GET(req: Request) {
         numPayments: plan === "single" ? 1 : planN,
         chargeDay: plan === "hok" ? new Date().getDate() : null,
         creditCardId: m.kind === "credit" && card ? card.id : null,
+        categoryId: categoryId ?? null,
         kesherObligationReference: oblRef ?? undefined,
         startDate: new Date(),
         status: "active",
