@@ -1,7 +1,7 @@
 "use client";
 
 import { confirmDialog, uiAlert } from "@/components/AppDialog";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, Fragment } from "react";
 import { deleteTransactionEverywhere } from "@/lib/deleteTransaction";
 import { api } from "@/lib/client";
 import { formatCurrency, formatMoney, formatDate } from "@/lib/format";
@@ -147,6 +147,8 @@ export function ObligationDetailModal({
       uiAlert(e instanceof Error ? e.message : "שגיאה");
     }
   }
+
+  const [openTx, setOpenTx] = useState<number | null>(null);
 
   async function deleteTransaction(id: number) {
     if (!(await deleteTransactionEverywhere(id))) return;
@@ -880,8 +882,12 @@ export function ObligationDetailModal({
                 </thead>
                 <tbody className="divide-y divide-gray-100">
                   {transactions.map((t) => (
-                    <tr key={t.id} className="hover:bg-gray-50">
-                      <td className="td">{formatDate(t.transactionDate)}</td>
+                    <Fragment key={t.id}>
+                    <tr className="cursor-pointer hover:bg-gray-50" onClick={() => setOpenTx((v) => (v === t.id ? null : (t.id ?? null)))}>
+                      <td className="td">
+                        <span className="ml-1 text-gray-400">{openTx === t.id ? "▾" : "▸"}</span>
+                        {formatDate(t.transactionDate)}
+                      </td>
                       <td className="td font-medium">{formatMoney(t.amount, t.currency, t.amountIls)}</td>
                       <td className="td">{t.source === "api" ? "קשר" : "ידני"}</td>
                       <td className="td">
@@ -891,7 +897,7 @@ export function ObligationDetailModal({
                         />
                       </td>
                       <td className="td text-gray-500">{t.comment ?? "—"}</td>
-                      <td className="td text-left">
+                      <td className="td text-left" onClick={(e) => e.stopPropagation()}>
                         {t.source === "api" ? (
                           // Kesher-sourced transactions are read-only (§8.3).
                           (t as { kesherNumTransaction?: string | null }).kesherNumTransaction ||
@@ -939,6 +945,47 @@ export function ObligationDetailModal({
                         )}
                       </td>
                     </tr>
+                    {openTx === t.id && (
+                      <tr className="bg-slate-50">
+                        <td colSpan={6} className="px-4 py-3 text-xs text-gray-700">
+                          {(() => {
+                            const x = t as unknown as Record<string, string | number | null | undefined>;
+                            const items: [string, unknown][] = [
+                              ["אסמכתא קשר", x.kesherObligationReference],
+                              ["מספר עסקה בקשר", x.kesherNumTransaction],
+                              ["מספר אישור", x.authNum],
+                              ["כרטיס", x.cardLast4 ? `****${x.cardLast4}${x.cardExpiry ? ` (${x.cardExpiry})` : ""}` : null],
+                              ["אמצעי", statusLabel(PAYMENT_METHOD, String(x.chargeOptionType ?? ""))],
+                              ["שם משלם", x.payerName],
+                              ["טלפון משלם", x.payerPhone],
+                              ["פרויקט", x.projectName],
+                              ["קבלה", x.receiptDocNumber],
+                              ["בנק / סניף / חשבון", [x.bank, x.branch, x.account].filter(Boolean).join(" / ") || null],
+                              ["צ'ק", x.checkNumber],
+                              ["הערה", t.comment],
+                            ];
+                            return (
+                              <div className="grid grid-cols-2 gap-x-6 gap-y-1 sm:grid-cols-3">
+                                {items
+                                  .filter(([, v]) => v !== null && v !== undefined && v !== "")
+                                  .map(([k, v]) => (
+                                    <div key={k}>
+                                      <span className="text-gray-400">{k}: </span>
+                                      <span className="font-medium" dir="auto">{String(v)}</span>
+                                    </div>
+                                  ))}
+                                {x.receiptLink ? (
+                                  <a className="text-brand-600 hover:underline" href={String(x.receiptLink)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
+                                    📄 פתח קבלה
+                                  </a>
+                                ) : null}
+                              </div>
+                            );
+                          })()}
+                        </td>
+                      </tr>
+                    )}
+                    </Fragment>
                   ))}
                 </tbody>
               </table>
