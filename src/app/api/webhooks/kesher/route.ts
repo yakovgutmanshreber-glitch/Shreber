@@ -259,6 +259,31 @@ async function contactIdByPhone(...vals: unknown[]): Promise<number | null> {
   return null;
 }
 
+/**
+ * "New card" typed on the phone line (5/1 → key 5): the line stores a pending record (caller phone, chosen
+ * donor, amount) in WebhookLog (entityType "pending-card"). Kesher's webhook carries only the CALLER's phone
+ * (Customer.Phone), so a payment from the same phone within 15 minutes belongs to the donor chosen on the line.
+ */
+async function pendingCardFor(...vals: unknown[]): Promise<{ logId: number; contactId: number; amount: number } | null> {
+  const wanted = vals.map((v) => normPhone(v)).filter((n) => n.length >= 7).map((n) => n.slice(-7));
+  if (wanted.length === 0) return null;
+  const rows = await prisma.webhookLog.findMany({
+    where: { entityType: "pending-card", status: "pending", createdAt: { gte: new Date(Date.now() - 15 * 60 * 1000) } },
+    orderBy: { id: "desc" },
+    take: 20,
+  });
+  for (const r of rows) {
+    try {
+      const p = JSON.parse(r.payload) as { callerPhone?: string; contactId?: number; amount?: number };
+      const caller = normPhone(p.callerPhone).slice(-7);
+      if (caller && wanted.includes(caller) && p.contactId) return { logId: r.id, contactId: p.contactId, amount: Number(p.amount ?? 0) };
+    } catch {
+      /* ignore a malformed record */
+    }
+  }
+  return null;
+}
+
 /** Card-change flow: when a replacement hok activates, cancel the old one in Kesher. */
 async function cancelReplacedHok(replacesObligationId: number | null | undefined): Promise<void> {
   if (!replacesObligationId) return;
@@ -327,10 +352,9 @@ async function upsertObligation(body: Record<string, unknown>): Promise<"process
   // NEW obligation from Kesher: capture it. Auto-link to a contact when its
   // phone matches; otherwise leave it unlinked for the review screen.
   if (!existing) {
-    const contactId = await contactIdByPhone(
-      pick(body, "Phone", "phone"),
-      pick(body, "Phone2", "phone2"),
-    );
+    const contactId =
+      (await pendingCardFor(pick(body, "Phone", "phone"), pick(body, "Phone2", "phone2")))?.contactId ??
+      (await contactIdByPhone(pick(body, "Phone", "phone"), pick(body, "Phone2", "phone2")));
     const numPayments = Number(pick(body, "NumPayments", "num_payments") ?? 9999) || 9999;
     const day = pick(body, "ChargeDay", "charge_day");
     await prisma.obligation.create({
@@ -372,7 +396,11 @@ async function upsertObligation(body: Record<string, unknown>): Promise<"process
       // Back-fill the contact link if it was unlinked and a phone now matches.
       ...(existing.contactId
         ? {}
-        : { contactId: await contactIdByPhone(pick(body, "Phone", "phone"), pick(body, "Phone2", "phone2")) }),
+        : {
+            contactId:
+              (await pendingCardFor(pick(body, "Phone", "phone"), pick(body, "Phone2", "phone2")))?.contactId ??
+              (await contactIdByPhone(pick(body, "Phone", "phone"), pick(body, "Phone2", "phone2"))),
+          }),
     },
   });
   return "processed";
@@ -425,9 +453,13 @@ async function upsertTransaction(body: Record<string, unknown>): Promise<"proces
 
   // Contact: prefer the obligation's, else the existing record's, else match by
   // phone. A transaction with no contact match is captured as "unlinked".
+  const pendingCard = ours
+    ? null
+    : await pendingCardFor(pick(body, "Phone", "phone"), pick(body, "Phone2", "phone2"));
   const contactId =
     obligation?.contactId ??
     ours?.contactId ??
+    pendingCard?.contactId ??
     (await contactIdByPhone(pick(body, "Phone", "phone"), pick(body, "Phone2", "phone2")));
 
   // KesherStatus is the internal status code. Kesher sends it as EITHER a plain
@@ -511,7 +543,13 @@ async function upsertTransaction(body: Record<string, unknown>): Promise<"proces
       await prisma.obligation.delete({ where: { id: obligation.id } }).catch(() => {});
     }
   } else {
-    const created = await prisma.transaction.create({ data });
+    const mismatch =
+      pendingCard && pendingCard.amount > 0 && Math.abs(pendingCard.amount - data.amount) > 0.009
+        ? `שויך לפי הקשה בטלפון. הוקש ${pendingCard.amount}, חויב ${data.amount}`
+        : pendingCard
+          ? "שויך לפי הקשה בטלפון"
+          : undefined;
+    const created = await prisma.transaction.create({ data: mismatch ? { ...data, comment: mismatch } : data });
     // A direct Kesher payment (webhook shell) pays the contact's open debts.
     await allocateKesherPayment(created.id);
   }
@@ -528,7 +566,10 @@ async function upsertTransaction(body: Record<string, unknown>): Promise<"proces
 
   // If this payload carries a card Token (e.g. from the hosted payment page),
   // save it as a CreditCard for the resolved contact so it can be reused.
-  await maybeSaveCardToken(body, obligation?.contactId ?? null, data);
+  await maybeSaveCardToken(body, contactId ?? obligation?.contactId ?? null, data);
+  if (pendingCard) {
+    await prisma.webhookLog.update({ where: { id: pendingCard.logId }, data: { status: "matched" } }).catch(() => {});
+  }
   return "processed";
 }
 
