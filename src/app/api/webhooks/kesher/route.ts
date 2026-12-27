@@ -264,7 +264,7 @@ async function contactIdByPhone(...vals: unknown[]): Promise<number | null> {
  * donor, amount) in WebhookLog (entityType "pending-card"). Kesher's webhook carries only the CALLER's phone
  * (Customer.Phone), so a payment from the same phone within 15 minutes belongs to the donor chosen on the line.
  */
-async function pendingCardFor(...vals: unknown[]): Promise<{ logId: number; contactId: number; amount: number } | null> {
+async function pendingCardFor(...vals: unknown[]): Promise<{ logId: number; contactId: number | null; income: boolean; amount: number } | null> {
   const wanted = vals.map((v) => normPhone(v)).filter((n) => n.length >= 7).map((n) => n.slice(-7));
   if (wanted.length === 0) return null;
   const rows = await prisma.webhookLog.findMany({
@@ -274,14 +274,25 @@ async function pendingCardFor(...vals: unknown[]): Promise<{ logId: number; cont
   });
   for (const r of rows) {
     try {
-      const p = JSON.parse(r.payload) as { callerPhone?: string; contactId?: number; amount?: number };
+      const p = JSON.parse(r.payload) as { callerPhone?: string; contactId?: number | null; income?: boolean; amount?: number };
       const caller = normPhone(p.callerPhone).slice(-7);
-      if (caller && wanted.includes(caller) && p.contactId) return { logId: r.id, contactId: p.contactId, amount: Number(p.amount ?? 0) };
+      if (caller && wanted.includes(caller) && (p.contactId || p.income))
+        return { logId: r.id, contactId: p.contactId ?? null, income: !!p.income, amount: Number(p.amount ?? 0) };
     } catch {
       /* ignore a malformed record */
     }
   }
   return null;
+}
+
+/** The site's "income without a name" payment page echoes addactiondata "income:1": no contact, straight to הכנסות. */
+function isIncomeMarked(body: Record<string, unknown>): boolean {
+  return /income:1/.test(toStr(pick(body, "AddData", "addactiondata", "AddActionData")) ?? "");
+}
+async function incomePendingFor(body: Record<string, unknown>) {
+  const pc = await pendingCardFor(pick(body, "Phone", "phone"), pick(body, "Phone2", "phone2"));
+  if (pc) return pc;
+  return isIncomeMarked(body) ? { logId: 0, contactId: null, income: true, amount: 0 } : null;
 }
 
 /** Card-change flow: when a replacement hok activates, cancel the old one in Kesher. */
@@ -352,9 +363,11 @@ async function upsertObligation(body: Record<string, unknown>): Promise<"process
   // NEW obligation from Kesher: capture it. Auto-link to a contact when its
   // phone matches; otherwise leave it unlinked for the review screen.
   if (!existing) {
-    const contactId =
-      (await pendingCardFor(pick(body, "Phone", "phone"), pick(body, "Phone2", "phone2")))?.contactId ??
-      (await contactIdByPhone(pick(body, "Phone", "phone"), pick(body, "Phone2", "phone2")));
+    const pend = await incomePendingFor(body);
+    const isIncome = !!pend?.income;
+    const contactId = isIncome
+      ? null
+      : (pend?.contactId ?? (await contactIdByPhone(pick(body, "Phone", "phone"), pick(body, "Phone2", "phone2"))));
     const numPayments = Number(pick(body, "NumPayments", "num_payments") ?? 9999) || 9999;
     const day = pick(body, "ChargeDay", "charge_day");
     await prisma.obligation.create({
@@ -370,10 +383,10 @@ async function upsertObligation(body: Record<string, unknown>): Promise<"process
         startDate: parseDate(pick(body, "StartDate", "start_date", "TransactionDate", "Date")),
         status: mapObligationStatus(statusRaw),
         paymentMethod: mapChargeType(body),
-        payerName: payerName(body),
+        payerName: isIncome ? null : payerName(body),
         payerPhone: payerPhone(body),
         projectName: projectName(body),
-        comment: body.__credit === true ? CREDIT_COMMENT : "התקבל מקשר (Webhook)",
+        comment: body.__credit === true ? CREDIT_COMMENT : isIncome ? "הכנסה בכרטיס אשראי ללא שם" : "התקבל מקשר (Webhook)",
       },
     });
     return "processed";
@@ -396,11 +409,13 @@ async function upsertObligation(body: Record<string, unknown>): Promise<"process
       // Back-fill the contact link if it was unlinked and a phone now matches.
       ...(existing.contactId
         ? {}
-        : {
-            contactId:
-              (await pendingCardFor(pick(body, "Phone", "phone"), pick(body, "Phone2", "phone2")))?.contactId ??
-              (await contactIdByPhone(pick(body, "Phone", "phone"), pick(body, "Phone2", "phone2"))),
-          }),
+        : (await incomePendingFor(body))?.income
+          ? {}
+          : {
+              contactId:
+                (await pendingCardFor(pick(body, "Phone", "phone"), pick(body, "Phone2", "phone2")))?.contactId ??
+                (await contactIdByPhone(pick(body, "Phone", "phone"), pick(body, "Phone2", "phone2"))),
+            }),
     },
   });
   return "processed";
@@ -453,14 +468,14 @@ async function upsertTransaction(body: Record<string, unknown>): Promise<"proces
 
   // Contact: prefer the obligation's, else the existing record's, else match by
   // phone. A transaction with no contact match is captured as "unlinked".
-  const pendingCard = ours
+  const pendingCard = ours ? null : await incomePendingFor(body);
+  const incomeNoName = !!pendingCard?.income;
+  const contactId = incomeNoName
     ? null
-    : await pendingCardFor(pick(body, "Phone", "phone"), pick(body, "Phone2", "phone2"));
-  const contactId =
-    obligation?.contactId ??
-    ours?.contactId ??
-    pendingCard?.contactId ??
-    (await contactIdByPhone(pick(body, "Phone", "phone"), pick(body, "Phone2", "phone2")));
+    : (obligation?.contactId ??
+      ours?.contactId ??
+      pendingCard?.contactId ??
+      (await contactIdByPhone(pick(body, "Phone", "phone"), pick(body, "Phone2", "phone2"))));
 
   // KesherStatus is the internal status code. Kesher sends it as EITHER a plain
   // number OR a nested object { Status: N } — unwrap the object (Number(object)
@@ -544,12 +559,31 @@ async function upsertTransaction(body: Record<string, unknown>): Promise<"proces
     }
   } else {
     const mismatch =
-      pendingCard && pendingCard.amount > 0 && Math.abs(pendingCard.amount - data.amount) > 0.009
+      pendingCard && !incomeNoName && pendingCard.amount > 0 && Math.abs(pendingCard.amount - data.amount) > 0.009
         ? `שויך לפי הקשה בטלפון. הוקש ${pendingCard.amount}, חויב ${data.amount}`
-        : pendingCard
+        : pendingCard && !incomeNoName
           ? "שויך לפי הקשה בטלפון"
           : undefined;
-    const created = await prisma.transaction.create({ data: mismatch ? { ...data, comment: mismatch } : data });
+    let created = await prisma.transaction.create({ data: mismatch ? { ...data, comment: mismatch } : data });
+    if (incomeNoName && !created.obligationId) {
+      // Income without a name and no obligation message: hold it in a standalone income record (no contact).
+      const shell = await prisma.obligation.create({
+        data: {
+          kind: "income",
+          contactId: null,
+          chargeType: "onetime",
+          recurringAmount: created.amount,
+          currency: created.currency,
+          numPayments: 1,
+          startDate: created.transactionDate,
+          status: "finished",
+          paymentMethod: "credit",
+          payerPhone: created.payerPhone,
+          comment: "הכנסה בכרטיס אשראי ללא שם",
+        },
+      });
+      created = await prisma.transaction.update({ where: { id: created.id }, data: { obligationId: shell.id } });
+    }
     // A direct Kesher payment (webhook shell) pays the contact's open debts.
     await allocateKesherPayment(created.id);
   }
@@ -567,7 +601,7 @@ async function upsertTransaction(body: Record<string, unknown>): Promise<"proces
   // If this payload carries a card Token (e.g. from the hosted payment page),
   // save it as a CreditCard for the resolved contact so it can be reused.
   await maybeSaveCardToken(body, contactId ?? obligation?.contactId ?? null, data);
-  if (pendingCard) {
+  if (pendingCard && pendingCard.logId) {
     await prisma.webhookLog.update({ where: { id: pendingCard.logId }, data: { status: "matched" } }).catch(() => {});
   }
   return "processed";

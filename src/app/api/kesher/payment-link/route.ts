@@ -8,6 +8,7 @@ const schema = z.object({
   amount: z.coerce.number().min(0).default(0),
   currency: z.coerce.number().int().default(1),
   numPayments: z.coerce.number().int().min(1).optional(),
+  income: z.boolean().optional(),
 });
 
 function pick(obj: unknown, ...keys: string[]): string | undefined {
@@ -67,6 +68,7 @@ export const POST = handler(async (req) => {
   url.searchParams.set("successurl", `${baseUrl}/payment/complete`);
   url.searchParams.set("failedurl", `${baseUrl}/payment/failed`);
   if (input.contactId) url.searchParams.set("addactiondata", `contact:${input.contactId}`);
+  else if (input.income) url.searchParams.set("addactiondata", "income:1"); // no name: webhook records it in הכנסות only
 
   return serialize({ ok: true, url: url.toString(), token });
 }, { admin: false });

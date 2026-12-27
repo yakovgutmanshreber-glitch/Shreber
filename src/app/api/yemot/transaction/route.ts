@@ -148,12 +148,17 @@ async function sendCardLinkByMail(contact: { id: number; firstName: string | nul
 // הכנסות, with the payer's name (when the phone is a known contact) and phone in the comment.
 async function handleIncome(q: URLSearchParams) {
   try {
+    const rawDonor = (q.get("donor") ?? "").replace(/\D/g, "");
+    // "0" = an income by credit card with no name: straight to the secure clearing, recorded in הכנסות only.
+    const anonymous = rawDonor === "0";
     const digits = normalizePhone(q.get("donor"));
-    if (!digits || digits.length < 9) {
-      return ask("הקש את מספר הטלפון של המשלם, ובסיום סולמית", "donor", 10, 9, "No");
+    if (!anonymous && (!digits || digits.length < 9)) {
+      return ask("הקש את מספר הטלפון של המשלם, ובסיום סולמית. להכנסה בכרטיס אשראי בלי שם הקש אפס וסולמית", "donor", 10, 1, "No");
     }
-    const want = digits.slice(-9);
-    const found = await prisma.$queryRaw<{ id: number }[]>`
+    const want = anonymous ? "" : (digits ?? "").slice(-9);
+    const found = anonymous
+      ? []
+      : await prisma.$queryRaw<{ id: number }[]>`
       SELECT id FROM "Contact"
       WHERE right(regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g'), 9) = ${want}
          OR right(regexp_replace(coalesce(phone2, ''), '[^0-9]', '', 'g'), 9) = ${want}
@@ -168,6 +173,20 @@ async function handleIncome(q: URLSearchParams) {
     const cur = CURRENCIES[q.get("currency") ?? ""];
     if (!cur) {
       return ask("לשקלים הקש 1, לדולר הקש 2, לאירו הקש 3, ללירות שטרלינג הקש 4, לדולר קנדי הקש 5, לפרנק שוויצרי הקש 6", "currency", 1, 1, "No");
+    }
+    if (anonymous) {
+      try {
+        await prisma.webhookLog.create({
+          data: {
+            entityType: "pending-card",
+            status: "pending",
+            payload: JSON.stringify({ callerPhone: q.get("ApiPhone") ?? "", contactId: null, income: true, amount, currency: cur.code }),
+          },
+        });
+      } catch {
+        /* never block the hand-over */
+      }
+      return reply(`id_list_message=${say("מעביר לסליקה מאובטחת")}&go_to_folder=/5/5`);
     }
     const mv = q.get("method") ?? "";
     const m = ["1", "2", "3"].includes(mv) ? METHODS[mv] : undefined;
@@ -384,10 +403,11 @@ export async function GET(req: Request) {
     // 2c) optional category, chosen by voice: record what you remember, hear up to 3 matches, press to choose.
     let categoryId: number | undefined;
     const wantCat = q.get("cat") ?? "";
-    if (!["1", "2"].includes(wantCat)) {
+    const catVoiceOn = process.env.YEMOT_CAT_VOICE === "1"; // off until the line's recording path is ready
+    if (catVoiceOn && !["1", "2"].includes(wantCat)) {
       return ask("לקביעת קטגוריה הקש 1, להמשך בלי קטגוריה הקש 2", "cat", 1, 1, "No");
     }
-    if (wantCat === "1") {
+    if (catVoiceOn && wantCat === "1") {
       let decided = false;
       for (let k = 0; k < 6 && !decided; k++) {
         const recKey = `crec${k}`;
