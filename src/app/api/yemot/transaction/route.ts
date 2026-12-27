@@ -215,6 +215,58 @@ async function handleIncome(q: URLSearchParams) {
   }
 }
 
+// Extension 5/4: read-only — say what the site shows for a phone number: paid, total commitments,
+// still owed, failed (same rules as the contact card summary, all in shekels).
+const PASSED = new Set([0, 4, 11, 22]);
+const FAILED = new Set([5, 6, 7, 9, 14, 15, 16, 23]);
+async function handleInfo(q: URLSearchParams) {
+  try {
+    let contact: Prisma.ContactGetPayload<{ include: { obligations: true; transactions: true } }> | null = null;
+    for (let i = 0; i < 6 && !contact; i++) {
+      const key = i === 0 ? "donor" : `donor${i}`;
+      const digits = normalizePhone(q.get(key));
+      if (!digits || digits.length < 9) {
+        return ask(i === 0 ? "הקש את מספר הטלפון, ובסיום סולמית" : "התורם לא נמצא. הקש שוב את מספר הטלפון, ובסיום סולמית", key, 10, 9, "No");
+      }
+      const want = digits.slice(-9);
+      const found = await prisma.$queryRaw<{ id: number }[]>`
+        SELECT id FROM "Contact"
+        WHERE right(regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g'), 9) = ${want}
+           OR right(regexp_replace(coalesce(phone2, ''), '[^0-9]', '', 'g'), 9) = ${want}
+        LIMIT 1`;
+      if (found[0]) {
+        contact = await prisma.contact.findUnique({
+          where: { id: found[0].id },
+          include: { obligations: true, transactions: true },
+        });
+      }
+    }
+    if (!contact) return finish("אירעה שגיאה. נסה שוב");
+    const ils = (t: { amountIls: unknown; amount: unknown }) => Number(t.amountIls ?? t.amount);
+    const passed = (t: { statusCode: number | null }) => t.statusCode != null && PASSED.has(t.statusCode);
+    let committed = 0;
+    let debt = 0;
+    for (const o of contact.obligations) {
+      if (o.status === "cancelled") continue;
+      if (o.chargeType !== "onetime" && (o.numPayments === 9999 || o.numPayments === 999)) continue; // ongoing: no fixed total
+      const amt = o.currency === 1 ? Number(o.recurringAmount) : Number(o.amountIls ?? o.recurringAmount);
+      const total = o.chargeType === "installments" ? amt : amt * (o.chargeType === "onetime" ? 1 : o.numPayments);
+      const paid = contact.transactions.filter((t) => t.obligationId === o.id && passed(t)).reduce((x, t) => x + ils(t), 0);
+      committed += total;
+      debt += Math.max(0, total - paid);
+    }
+    const collected = contact.transactions.filter(passed).reduce((x, t) => x + ils(t), 0);
+    const failed = contact.transactions
+      .filter((t) => !passed(t) && (/סירוב|נדח|נכשל|בוטל/.test(t.statusText ?? "") || (t.statusCode != null && FAILED.has(t.statusCode))))
+      .reduce((x, t) => x + ils(t), 0);
+    const name = [contact.firstName, contact.lastName].filter(Boolean).join(" ") || "התורם";
+    const r = (n: number) => Math.round(n);
+    return finish(`${name}. שולם ${r(collected)} שקלים. סך ההתחייבויות ${r(committed)} שקלים. נשאר לתשלום ${r(debt)} שקלים. לא עבר ${r(failed)} שקלים`);
+  } catch {
+    return finish("אירעה שגיאה. נסה שוב");
+  }
+}
+
 export async function GET(req: Request) {
   const q = new URL(req.url).searchParams;
   const secret = process.env.YEMOT_TX_KEY;
@@ -222,6 +274,7 @@ export async function GET(req: Request) {
   if (!allowedCaller(q.get("ApiPhone"))) return finish("המספר שלך אינו מורשה לבצע פעולה זו");
 
   if (q.get("mode") === "income") return handleIncome(q);
+  if (q.get("mode") === "info") return handleInfo(q);
 
   try {
     // 1) donor by phone. When the number is unknown the caller may add a new contact, typing the
