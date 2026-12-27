@@ -1,7 +1,8 @@
 // Email sending via SMTP (the operator's own mailbox — Gmail, private host, …).
 // Configured entirely through env secrets so no credentials live in the repo:
 //   SMTP_HOST, SMTP_PORT, SMTP_SECURE ("true" for 465), SMTP_USER, SMTP_PASS
-//   MAIL_FROM   (optional; defaults to SMTP_USER)
+//   MAIL_FROM   (optional address; defaults to SMTP_USER)
+//   MAIL_FROM_NAME (optional display name; defaults to "דברי אלוקים חיים")
 //   NOTIFY_EMAIL(default recipient for reminders; defaults to SMTP_USER)
 import nodemailer from "nodemailer";
 import { prisma } from "@/lib/prisma";
@@ -40,7 +41,10 @@ export async function sendMail(opts: {
   kind?: string; // 'email' | 'task' | 'test'
 }): Promise<void> {
   const transport = getTransport();
-  const from = process.env.MAIL_FROM || process.env.SMTP_USER!;
+  // Show a display name instead of the bare address: From: "דברי אלוקים חיים" <address>.
+  const rawFrom = process.env.MAIL_FROM || process.env.SMTP_USER!;
+  const address = (rawFrom.match(/<([^>]+)>/)?.[1] ?? rawFrom).trim();
+  const from = { name: process.env.MAIL_FROM_NAME || "דברי אלוקים חיים", address };
   const to = opts.to || notifyRecipient();
   if (!to) throw new MailConfigError("לא הוגדר נמען (NOTIFY_EMAIL).");
   try {
