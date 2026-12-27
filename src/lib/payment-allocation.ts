@@ -214,7 +214,8 @@ export async function reassignPayment(txId: number, targetId: number): Promise<s
 export async function applyShellToDebts(shellId: number, contactId: number, priorityId?: number): Promise<number> {
   const shell = await prisma.obligation.findUnique({ where: { id: shellId }, include: { transactions: true } });
   if (!shell || shell.contactId !== contactId) throw new Error("ההתחייבות לא משויכת לאיש הקשר");
-  if (shell.kesherObligationReference || shell.chargeType !== "onetime") throw new Error("אפשר להוריד מחוב רק מהכנסה חד-פעמית שאינה הוראת קבע");
+  if (shell.status !== "finished" && (shell.kesherObligationReference || shell.chargeType !== "onetime"))
+    throw new Error("אפשר להוריד מחוב רק התחייבות שהסתיימה, או הכנסה חד-פעמית שאינה הוראת קבע");
   let debts = await openDebts(contactId, shellId);
   if (priorityId) debts = [...debts.filter((d) => d.id === priorityId), ...debts.filter((d) => d.id !== priorityId)];
   const bal = new Map(debts.map((d) => [d.id, d.balance]));

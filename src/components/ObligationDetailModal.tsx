@@ -119,6 +119,35 @@ export function ObligationDetailModal({
     }
   }
 
+  // Take this (finished) obligation's payments off one of the contact's open debts.
+  const [applyDebts, setApplyDebts] = useState<{ id: number; label: string; balance: number }[] | null>(null);
+  async function openApplyDebts() {
+    try {
+      const d = await api<{ id: number; label: string; balance: number }[]>(
+        `/api/obligations/${obligation.id}/apply-to-debts?contactId=${oblContactId}`,
+      );
+      if (d.length === 0) return uiAlert("לאיש הקשר אין חובות פתוחים");
+      setApplyDebts(d);
+    } catch (e) {
+      uiAlert(e instanceof Error ? e.message : "שגיאה");
+    }
+  }
+  async function doApplyDebts(targetId?: number) {
+    if (!(await confirmDialog("התשלומים של ההתחייבות הזו יורדו מהחוב, וההתחייבות עצמה תימחק מהרשימה (העסקאות נשמרות). להמשיך?"))) return;
+    try {
+      const r = await api<{ applied: number }>(`/api/obligations/${obligation.id}/apply-to-debts`, {
+        method: "POST",
+        body: { contactId: oblContactId, targetObligationId: targetId },
+      });
+      setApplyDebts(null);
+      uiAlert(`ירדו מחובות איש הקשר ${r.applied.toLocaleString("he-IL")} ₪`);
+      onChanged();
+      onClose();
+    } catch (e) {
+      uiAlert(e instanceof Error ? e.message : "שגיאה");
+    }
+  }
+
   async function deleteTransaction(id: number) {
     if (!(await deleteTransactionEverywhere(id))) return;
     onChanged();
@@ -355,6 +384,37 @@ export function ObligationDetailModal({
           </div>
         </div>
       )}
+      {applyDebts && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onClick={() => setApplyDebts(null)}>
+          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <h3 className="mb-1 text-base font-bold">הורד מחוב קיים</h3>
+            <p className="mb-3 text-sm text-gray-500">בחר את החוב שהתשלום יכסה קודם. היתרה, אם יש, תכסה את שאר החובות מהישן לחדש.</p>
+            <div className="max-h-72 space-y-2 overflow-auto">
+              <button
+                className="flex w-full items-center justify-between rounded-xl border border-gray-200 px-3 py-2 text-right text-sm hover:border-brand-400 hover:bg-brand-50"
+                onClick={() => doApplyDebts()}
+              >
+                <span>החוב הוותיק ביותר קודם</span>
+              </button>
+              {applyDebts.map((d) => (
+                <button
+                  key={d.id}
+                  className="flex w-full items-center justify-between rounded-xl border border-gray-200 px-3 py-2 text-right text-sm hover:border-brand-400 hover:bg-brand-50"
+                  onClick={() => doApplyDebts(d.id)}
+                >
+                  <span>{d.label}</span>
+                  <span className="text-gray-500">חוב {formatCurrency(d.balance)}</span>
+                </button>
+              ))}
+            </div>
+            <div className="mt-3 text-left">
+              <button className="btn-secondary" onClick={() => setApplyDebts(null)}>
+                ביטול
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {/* מטופל toggle + delete + change card */}
       <div className="mb-3 flex items-center justify-between gap-2">
         <div className="flex flex-wrap gap-2">
@@ -382,6 +442,15 @@ export function ObligationDetailModal({
               className="rounded-full border border-gray-200 bg-white px-4 py-1.5 text-sm font-medium text-gray-600 hover:bg-gray-50"
             >
               {checkBusy ? "בודק…" : "🔎 בדוק בקשר"}
+            </button>
+          )}
+          {oblContactId != null && obligation.status === "finished" && transactions.length > 0 && (
+            <button
+              type="button"
+              onClick={openApplyDebts}
+              className="rounded-full border border-amber-300 bg-white px-4 py-1.5 text-sm font-medium text-amber-700 hover:bg-amber-50"
+            >
+              ⬇ הורד מחוב קיים
             </button>
           )}
           {oblContactId != null && (
