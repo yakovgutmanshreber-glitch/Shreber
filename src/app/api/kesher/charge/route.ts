@@ -128,8 +128,7 @@ export const POST = handler(async (req) => {
     });
     obligationId = shell.id;
   }
-  const transaction = await prisma.transaction.create({
-    data: {
+  const txData = {
       obligationId,
       contactId,
       source: "api",
@@ -148,8 +147,18 @@ export const POST = handler(async (req) => {
       comment: input.comment,
       payerName: input.receiptName?.trim() || undefined,
       kind,
-    },
-  });
+    };
+  // Kesher's webhook can arrive before this line runs and already hold the same transaction: complete that
+  // record instead of failing on the unique NumTransaction (the charge itself already succeeded).
+  const existing = numTransaction
+    ? await prisma.transaction.findUnique({ where: { kesherNumTransaction: numTransaction } })
+    : null;
+  const transaction = existing
+    ? await prisma.transaction.update({
+        where: { id: existing.id },
+        data: { ...txData, obligationId: txData.obligationId ?? existing.obligationId },
+      })
+    : await prisma.transaction.create({ data: txData });
 
   return serialize({ ok: true, mock: res.mock ?? false, transaction, kesher: res.data });
 }, { admin: true });
