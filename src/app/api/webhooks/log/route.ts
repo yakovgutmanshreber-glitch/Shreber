@@ -11,7 +11,11 @@ const mask = (text: string) =>
 
 export const GET = handler(
   async () => {
-    const rows = await prisma.webhookLog.findMany({ orderBy: { id: "desc" }, take: 25 });
+    const rows = await prisma.webhookLog.findMany({
+      where: { OR: [{ entityType: null }, { entityType: { notIn: ["sd-file", "pending-card", "stt-cache"] } }] },
+      orderBy: { id: "desc" },
+      take: 25,
+    });
     return rows.map((r) => ({
       id: r.id,
       entityType: r.entityType,

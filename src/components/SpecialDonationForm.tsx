@@ -1,5 +1,6 @@
 "use client";
 
+import { DonationFiles, uploadFiles, type PendingFile } from "@/components/DonationFiles";
 import { isHiddenDonation, cleanNote, parsePaid, composeNote, PAID_METHODS } from "@/lib/donation-hidden";
 import { useState } from "react";
 import { api } from "@/lib/client";
@@ -108,6 +109,8 @@ export function SpecialDonationForm({
     setHitIdx(0);
   };
 
+  const [files, setFiles] = useState<PendingFile[]>([]);
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -124,7 +127,8 @@ export function SpecialDonationForm({
       };
       if (record) await api(`/api/special-donations/${record.id}`, { method: "PATCH", body });
       else {
-        await api("/api/special-donations", { method: "POST", body });
+        const created = await api<{ id: number }>("/api/special-donations", { method: "POST", body });
+        if (files.length > 0) await uploadFiles(created.id, files);
         for (const x of extras) {
           await api("/api/special-donations", {
             method: "POST",
@@ -142,6 +146,7 @@ export function SpecialDonationForm({
 
   return (
     <form onSubmit={submit} className="space-y-4">
+      <DonationFiles donationId={record?.id} pending={files} setPending={setFiles} onError={setError} />
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <label className="label">קטגוריה *</label>
