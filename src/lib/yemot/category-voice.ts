@@ -48,12 +48,15 @@ const norm = (s: string) =>
 const STOP = new Set(["של", "את", "על", "ה", "לא", "יש", "אני", "זה"]);
 
 /** The categories whose name best matches what was said — up to 3, best first. */
-export async function matchCategories(spoken: string): Promise<{ id: number; name: string }[]> {
+export async function matchCategories(spoken: string, scope?: string): Promise<{ id: number; name: string }[]> {
   const words = norm(spoken)
     .split(" ")
     .filter((w) => w.length >= 2 && !STOP.has(w));
   if (words.length === 0) return [];
-  const cats = await prisma.category.findMany({ select: { id: true, category: true, mainCategory: true } });
+  const cats = await prisma.category.findMany({
+    where: scope ? { scopes: { has: scope } } : undefined,
+    select: { id: true, category: true, mainCategory: true },
+  });
   const scored = cats
     .map((c) => {
       const hay = norm(`${c.category} ${c.mainCategory}`);

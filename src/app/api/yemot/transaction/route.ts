@@ -146,6 +146,46 @@ async function sendCardLinkByMail(contact: { id: number; firstName: string | nul
 
 // Extension 5/3: an income typed on the phone. NOT linked to any contact — it shows up under
 // הכנסות, with the payer's name (when the phone is a known contact) and phone in the comment.
+/** Optional category chosen by voice (record → transcribe → fuzzy match → press to choose).
+ *  Returns a Response to send to Yemot while the dialog goes on, or the chosen category id (maybe none). */
+async function voiceCategory(q: URLSearchParams, scope?: string): Promise<{ res: Response } | { categoryId?: number }> {
+  let categoryId: number | undefined;
+  const wantCat = q.get("cat") ?? "";
+  if (process.env.YEMOT_CAT_VOICE === "0") return { categoryId };
+  if (!["1", "2"].includes(wantCat)) {
+    return { res: await ask("לקביעת קטגוריה הקש 1, להמשך בלי קטגוריה הקש 2", "cat", 1, 1, "No") };
+  }
+  if (wantCat === "1") {
+    let decided = false;
+    for (let k = 0; k < 6 && !decided; k++) {
+      const recKey = `crec${k}`;
+      const rec = q.get(recKey) ?? "";
+      if (!rec) return { res: reply(`read=${say("אמור אחרי הצליל את הקטגוריה")}=${recKey},no,record,/5/stt,,no,,,,5`) };
+      const heard = await transcribe(rec);
+      const hits = heard ? await matchCategories(heard, scope) : [];
+      if (hits.length === 0) {
+        const v = q.get(`cn${k}`) ?? "";
+        if (!["1", "2"].includes(v)) {
+          return { res: await ask("לא נמצאה קטגוריה מתאימה. להקלטה מחדש הקש 1, להמשך בלי קטגוריה הקש 2", `cn${k}`, 1, 1, "No") };
+        }
+        if (v === "2") decided = true;
+        continue;
+      }
+      const v = q.get(`cs${k}`) ?? "";
+      const menu = hits.map((h, idx) => `ל${h.name} הקש ${idx + 1}`).join(", ") + ", להקלטה מחדש הקש 0, להמשך בלי קטגוריה הקש 9";
+      const okKeys = [...hits.map((_, idx) => String(idx + 1)), "0", "9"];
+      if (!okKeys.includes(v)) return { res: await ask(menu, `cs${k}`, 1, 1, "No") };
+      if (v === "9") decided = true;
+      else if (v !== "0") {
+        categoryId = hits[Number(v) - 1].id;
+        decided = true;
+      }
+    }
+    if (!decided) return { res: finish("אירעה שגיאה. נסה שוב") };
+  }
+  return { categoryId };
+}
+
 async function handleIncome(q: URLSearchParams, forceAnonymous = false) {
   try {
     const rawDonor = (q.get("donor") ?? "").replace(/\D/g, "");
@@ -248,6 +288,77 @@ async function handleIncome(q: URLSearchParams, forceAnonymous = false) {
   }
 }
 
+// Extension 5/6: an expense typed on the phone — amount, currency, optional category by voice, method, confirm.
+// Recorded in הוצאות with no contact.
+async function handleExpense(q: URLSearchParams) {
+  try {
+    const amount = Number(q.get("amount"));
+    if (!q.get("amount") || !Number.isInteger(amount) || amount <= 0 || amount > 999999) {
+      return ask("הקש את סכום ההוצאה, ובסיום סולמית", "amount", 6);
+    }
+    const cur = CURRENCIES[q.get("currency") ?? ""];
+    if (!cur) {
+      return ask("לשקלים הקש 1, לדולר הקש 2, לאירו הקש 3, ללירות שטרלינג הקש 4, לדולר קנדי הקש 5, לפרנק שוויצרי הקש 6", "currency", 1, 1, "No");
+    }
+    const vc = await voiceCategory(q, "expense");
+    if ("res" in vc) return vc.res;
+    const categoryId = vc.categoryId;
+    const mv = q.get("method") ?? "";
+    const m = ["1", "2", "3"].includes(mv) ? METHODS[mv] : undefined;
+    if (!m) return ask("למזומן הקש 1, לשיק הקש 2, להעברה בנקאית הקש 3", "method", 1, 1, "No");
+    const catRow = categoryId ? await prisma.category.findUnique({ where: { id: categoryId } }) : null;
+    const confirm = q.get("confirm");
+    if (confirm === "2") return finish("הפעולה בוטלה");
+    if (confirm !== "1") {
+      return ask(`הוצאה ${amount} ${cur.name}, ${m.label}${catRow ? `, ${catRow.category}` : ""}. לאישור הקש 1, לביטול הקש 2`, "confirm", 1, 1, "No");
+    }
+    const callId = (q.get("ApiCallId") ?? q.get("ApiYFCallId") ?? `${Date.now()}`).replace(/\W/g, "");
+    const uniqNum = `Y${callId}`.slice(0, 19);
+    if (await prisma.transaction.findFirst({ where: { uniqNum } })) return finish("הפעולה כבר נרשמה");
+    const fx = await convertToIls(amount, cur.code);
+    const comment = "הוצאה שהוקלדה בטלפון";
+    const obligation = await prisma.obligation.create({
+      data: {
+        kind: "expense",
+        contactId: null,
+        categoryId: categoryId ?? null,
+        chargeType: "onetime",
+        recurringAmount: amount,
+        currency: cur.code,
+        exchangeRate: fx.exchangeRate,
+        amountIls: fx.amountIls,
+        numPayments: 1,
+        startDate: new Date(),
+        status: "finished",
+        paymentMethod: m.kind,
+        comment,
+      },
+    });
+    await prisma.transaction.create({
+      data: {
+        obligationId: obligation.id,
+        contactId: null,
+        source: "manual",
+        uniqNum,
+        amount,
+        currency: cur.code,
+        exchangeRate: fx.exchangeRate,
+        amountIls: fx.amountIls,
+        transactionDate: new Date(),
+        transactionType: "debit",
+        chargeOptionType: m.kind,
+        statusCode: 4,
+        statusText: "נרשם בטלפון",
+        comment,
+        kind: "expense",
+      },
+    });
+    return finish(`נרשמה הוצאה של ${amount} ${cur.name}. תודה`);
+  } catch {
+    return finish("אירעה שגיאה. לא נרשם דבר. נסה שוב");
+  }
+}
+
 // Extension 5/4: read-only — say what the site shows for a phone number: paid, total commitments,
 // still owed, failed (same rules as the contact card summary, all in shekels).
 const PASSED = new Set([0, 4, 11, 22]);
@@ -309,6 +420,7 @@ export async function GET(req: Request) {
   if (q.get("mode") === "income") return handleIncome(q);
   if (q.get("mode") === "incomecard") return handleIncome(q, true);
   if (q.get("mode") === "info") return handleInfo(q);
+  if (q.get("mode") === "expense") return handleExpense(q);
 
   try {
     // 1) donor by phone. When the number is unknown the caller may add a new contact, typing the
@@ -401,44 +513,10 @@ export async function GET(req: Request) {
       return ask("לשקלים הקש 1, לדולר הקש 2, לאירו הקש 3, ללירות שטרלינג הקש 4, לדולר קנדי הקש 5, לפרנק שוויצרי הקש 6", "currency", 1, 1, "No");
     }
 
-    // 2c) optional category, chosen by voice: record what you remember, hear up to 3 matches, press to choose.
-    let categoryId: number | undefined;
-    const wantCat = q.get("cat") ?? "";
-    const catVoiceOn = process.env.YEMOT_CAT_VOICE !== "0"; // set to 0 in Vercel to switch the voice category off
-    if (catVoiceOn && !["1", "2"].includes(wantCat)) {
-      return ask("לקביעת קטגוריה הקש 1, להמשך בלי קטגוריה הקש 2", "cat", 1, 1, "No");
-    }
-    if (catVoiceOn && wantCat === "1") {
-      let decided = false;
-      for (let k = 0; k < 6 && !decided; k++) {
-        const recKey = `crec${k}`;
-        const rec = q.get(recKey) ?? "";
-        if (!rec) {
-          return reply(`read=${say("אמור אחרי הצליל את הקטגוריה")}=${recKey},no,record,/5/stt,,no,,,,5`);
-        }
-        const heard = await transcribe(rec);
-        const hits = heard ? await matchCategories(heard) : [];
-        if (hits.length === 0) {
-          const v = q.get(`cn${k}`) ?? "";
-          if (!["1", "2"].includes(v)) {
-            return ask("לא נמצאה קטגוריה מתאימה. להקלטה מחדש הקש 1, להמשך בלי קטגוריה הקש 2", `cn${k}`, 1, 1, "No");
-          }
-          if (v === "2") decided = true;
-          continue; // 1 = record again
-        }
-        const v = q.get(`cs${k}`) ?? "";
-        const menu =
-          hits.map((h, idx) => `ל${h.name} הקש ${idx + 1}`).join(", ") + ", להקלטה מחדש הקש 0, להמשך בלי קטגוריה הקש 9";
-        const okKeys = [...hits.map((_, idx) => String(idx + 1)), "0", "9"];
-        if (!okKeys.includes(v)) return ask(menu, `cs${k}`, 1, 1, "No");
-        if (v === "9") decided = true;
-        else if (v !== "0") {
-          categoryId = hits[Number(v) - 1].id;
-          decided = true;
-        }
-      }
-      if (!decided) return finish("אירעה שגיאה. נסה שוב");
-    }
+    // 2c) optional category, chosen by voice
+    const vc = await voiceCategory(q);
+    if ("res" in vc) return vc.res;
+    const categoryId = vc.categoryId;
 
     // 3) method. After "back" from the no-card menu the question is asked again under a
     // fresh name (method1, method2…) so an old answer can never be mistaken for the new one.
