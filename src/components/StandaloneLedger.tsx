@@ -371,7 +371,7 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
               try {
                 const r = await api<{ url: string }>("/api/kesher/payment-link", {
                   method: "POST",
-                  body: JSON.stringify({ amount, currency: 1, income: true }),
+                  body: { amount, currency: 1, income: true },
                 });
                 window.open(r.url, "_blank", "noopener");
                 setNoNameOpen(false);
