@@ -41,7 +41,7 @@ export async function uploadFiles(donationId: number, files: PendingFile[]) {
   }
 }
 
-async function openSaved(id: number) {
+export async function openSaved(id: number) {
   const r = await api<{ name: string; type: string; data: string }>(`/api/special-donation-files?id=${id}`);
   const bin = atob(r.data);
   const bytes = new Uint8Array(bin.length);

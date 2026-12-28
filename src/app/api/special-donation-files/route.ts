@@ -25,6 +25,16 @@ export const GET = handler(async (req) => {
     const m = meta(r.headers);
     return { id: r.id, name: m.name, type: m.type, data: r.payload };
   }
+  if (url.searchParams.get("all") === "1") {
+    const rows = await prisma.webhookLog.findMany({
+      where: { entityType: TYPE },
+      select: { id: true, status: true, headers: true },
+      orderBy: { id: "asc" },
+    });
+    const byDonation: Record<string, { id: number; name: string; type: string }[]> = {};
+    for (const r of rows) (byDonation[r.status] ??= []).push({ id: r.id, name: meta(r.headers).name, type: meta(r.headers).type });
+    return byDonation;
+  }
   const donationId = Number(url.searchParams.get("donationId"));
   if (!donationId) throw new ApiError("חסר מזהה תרומה", 400);
   const rows = await prisma.webhookLog.findMany({

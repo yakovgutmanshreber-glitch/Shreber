@@ -1,5 +1,6 @@
 "use client";
 
+import { openSaved } from "@/components/DonationFiles";
 import { EmailToInput } from "@/components/EmailToInput";
 import { isHiddenDonation, cleanNote, parsePaid, PAID_METHODS } from "@/lib/donation-hidden";
 import { confirmDialog, uiAlert } from "@/components/AppDialog";
@@ -107,7 +108,9 @@ export default function SpecialDonationsPage() {
   const [months, setMonths] = usePersistedState("sd:months", 3); // שיחות window
   const [threshold, setThreshold] = usePersistedState<number | "">("sd:threshold", ""); // obligation amount filter
 
+  const [fileMap, setFileMap] = useState<Record<string, { id: number; name: string; type: string }[]>>({});
   const load = useCallback(async () => {
+    api<Record<string, { id: number; name: string; type: string }[]>>("/api/special-donation-files?all=1").then(setFileMap).catch(() => {});
     const [data, cts, opts] = await Promise.all([
       api<SDData>("/api/special-donations"),
       api<ContactLite[]>("/api/contacts"),
@@ -540,6 +543,20 @@ export default function SpecialDonationsPage() {
                             <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">ללא כרטיס</span>
                           )}
                           {cleanNote(r.note) || (isHiddenDonation(r.note) ? "" : "—")}
+                          {(fileMap[String(r.id)] ?? []).length > 0 && (
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {(fileMap[String(r.id)] ?? []).map((f) => (
+                                <button
+                                  key={f.id}
+                                  type="button"
+                                  className="rounded bg-brand-50 px-1.5 py-0.5 text-[11px] text-brand-700 hover:underline"
+                                  onClick={() => void openSaved(f.id)}
+                                >
+                                  📎 {f.name}
+                                </button>
+                              ))}
+                            </div>
+                          )}
                         </td>
                         <td className="td">
                           <button
