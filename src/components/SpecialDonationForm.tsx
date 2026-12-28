@@ -394,8 +394,9 @@ export function SpecialDonationForm({
                     </div>
                     <PayMethodBoxes value={x.method} onChange={(m) => patchExtra(i, { method: m })} />
                   </div>
-                  <input
+                  <textarea
                     className="input mt-2 text-sm"
+                    rows={2}
                     placeholder="הערה לאיש קשר זה (ריק = ההערה הכללית)"
                     value={x.note}
                     onChange={(e) => patchExtra(i, { note: e.target.value })}
