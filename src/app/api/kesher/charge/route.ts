@@ -108,9 +108,29 @@ export const POST = handler(async (req) => {
       402,
     );
   }
+  // A charge with no contact and no obligation is a standalone income/expense: hold it in a finished
+  // one-time record so it shows in הכנסות/הוצאות.
+  let obligationId = input.obligationId ?? null;
+  if (!obligationId && !contactId) {
+    const shell = await prisma.obligation.create({
+      data: {
+        kind,
+        contactId: null,
+        chargeType: "onetime",
+        recurringAmount: input.amount,
+        currency: input.currency,
+        numPayments: 1,
+        startDate: new Date(),
+        status: "finished",
+        paymentMethod: "credit",
+        comment: input.comment || "חיוב באשראי ללא שם",
+      },
+    });
+    obligationId = shell.id;
+  }
   const transaction = await prisma.transaction.create({
     data: {
-      obligationId: input.obligationId ?? null,
+      obligationId,
       contactId,
       source: "api",
       kesherNumTransaction: numTransaction,

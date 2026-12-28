@@ -10,6 +10,7 @@ import { ObligationForm, type ObligationData } from "@/components/ObligationForm
 import { TransactionForm, type TransactionData } from "@/components/TransactionForm";
 import { ObligationDetailModal } from "@/components/ObligationDetailModal";
 import { BulkImport } from "@/components/BulkImport";
+import { ChargeForm } from "@/components/ChargeForm";
 
 interface Obligation {
   id: number;
@@ -65,8 +66,6 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
   const [txOpen, setTxOpen] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [noNameOpen, setNoNameOpen] = useState(false);
-  const [noNameAmt, setNoNameAmt] = useState("");
-  const [noNameErr, setNoNameErr] = useState("");
   const [catFilter, setCatFilter] = useState("");
   const [search, setSearch] = useState("");
   const [dateAsc, setDateAsc] = useState(false);
@@ -358,31 +357,15 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
           <BulkImport mode="byCategory" onDone={load} />
         </Modal>
       )}
-      <Modal open={noNameOpen} onClose={() => setNoNameOpen(false)} title="הכנסה באשראי ללא שם">
-        <div className="space-y-3">
-          <p className="text-sm text-gray-600">נפתח דף תשלום מאובטח של קשר. התשלום יירשם בהכנסות בלבד, בלי איש קשר.</p>
-          <input className="input" inputMode="decimal" placeholder="סכום בשקלים" value={noNameAmt} onChange={(e) => setNoNameAmt(e.target.value)} />
-          {noNameErr && <p className="text-sm text-red-600">{noNameErr}</p>}
-          <button
-            className="btn-primary"
-            onClick={async () => {
-              const amount = Number(noNameAmt.replace(",", "."));
-              if (!Number.isFinite(amount) || amount <= 0) return setNoNameErr("יש להזין סכום");
-              try {
-                const r = await api<{ url: string }>("/api/kesher/payment-link", {
-                  method: "POST",
-                  body: { amount, currency: 1, income: true },
-                });
-                window.open(r.url, "_blank", "noopener");
-                setNoNameOpen(false);
-              } catch (e) {
-                setNoNameErr(e instanceof Error ? e.message : "שגיאה");
-              }
-            }}
-          >
-            פתח דף תשלום
-          </button>
-        </div>
+      <Modal open={noNameOpen} onClose={() => setNoNameOpen(false)} title="הכנסה באשראי ללא שם" wide>
+        <ChargeForm
+          fixedKind="income"
+          onDone={() => {
+            setNoNameOpen(false);
+            load();
+          }}
+          onCancel={() => setNoNameOpen(false)}
+        />
       </Modal>
       <Modal open={oblOpen} onClose={() => setOblOpen(false)} title={`התחייבות ${title} חדשה`} wide>
         <ObligationForm

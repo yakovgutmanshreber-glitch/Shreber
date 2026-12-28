@@ -26,7 +26,7 @@ export function ChargeForm({
   onDone: () => void;
   onCancel: () => void;
 }) {
-  const [method, setMethod] = useState<"token" | "card">("token");
+  const [method, setMethod] = useState<"token" | "card">(fixedContactId ? "token" : "card");
   const [form, setForm] = useState({
     amount: 0,
     currency: 1,
