@@ -404,7 +404,7 @@ export async function GET(req: Request) {
     // 2c) optional category, chosen by voice: record what you remember, hear up to 3 matches, press to choose.
     let categoryId: number | undefined;
     const wantCat = q.get("cat") ?? "";
-    const catVoiceOn = process.env.YEMOT_CAT_VOICE === "1"; // off until the line's recording path is ready
+    const catVoiceOn = process.env.YEMOT_CAT_VOICE !== "0"; // set to 0 in Vercel to switch the voice category off
     if (catVoiceOn && !["1", "2"].includes(wantCat)) {
       return ask("לקביעת קטגוריה הקש 1, להמשך בלי קטגוריה הקש 2", "cat", 1, 1, "No");
     }

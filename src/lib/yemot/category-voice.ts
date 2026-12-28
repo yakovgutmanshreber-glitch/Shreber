@@ -25,8 +25,8 @@ export async function transcribe(path: string): Promise<string> {
     if (res.ok) {
       const raw = (await res.text()).trim();
       try {
-        const j = JSON.parse(raw) as { text?: string };
-        text = (j.text ?? raw).trim();
+        const j = JSON.parse(raw) as { text?: string; error?: string };
+        text = j.error ? "" : (j.text ?? "").trim();
       } catch {
         text = raw;
       }
@@ -34,6 +34,7 @@ export async function transcribe(path: string): Promise<string> {
   } catch {
     text = "";
   }
+  if (!text) return "";
   await prisma.webhookLog.create({ data: { entityType: "stt-cache", status: "done", error: f, payload: text } }).catch(() => {});
   return text;
 }
