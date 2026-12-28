@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/client";
+import { uiAlert } from "@/components/AppDialog";
 
 export type PendingFile = { name: string; type: string; data: string; preview?: string };
 type Saved = { id: number; name: string; type: string; size: number };
@@ -26,6 +27,7 @@ export async function readFile(f: File): Promise<PendingFile> {
     c.height = Math.round(bmp.height * k);
     c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
     const blob: Blob = await new Promise((res) => c.toBlob((b) => res(b!), "image/jpeg", 0.85));
+    if (blob.size > MAX) throw new Error(`"${name}" גדול מדי (עד 3MB)`);
     return { name: name.replace(/\.\w+$/, "") + ".jpg", type: "image/jpeg", data: await asData(blob), preview: c.toDataURL("image/jpeg", 0.4) };
   }
   if (f.size > MAX) throw new Error(`"${name}" גדול מדי (עד 3MB)`);
@@ -52,12 +54,12 @@ export function DonationFiles({
   donationId,
   pending,
   setPending,
-  onError,
+  active = true,
 }: {
   donationId?: number;
   pending: PendingFile[];
   setPending: (f: PendingFile[]) => void;
-  onError: (m: string) => void;
+  active?: boolean; // only the active box takes a pasted screenshot
 }) {
   const [saved, setSaved] = useState<Saved[]>([]);
   const input = useRef<HTMLInputElement>(null);
@@ -75,13 +77,14 @@ export function DonationFiles({
         load();
       } else setPending([...pending, ...read]);
     } catch (e) {
-      onError(e instanceof Error ? e.message : "שגיאה");
+      uiAlert(e instanceof Error ? e.message : "שגיאה"); // immediately, before saving
     }
   }
 
   // expose paste handling to the form through a window-level listener while this box is mounted
   useEffect(() => {
     const h = (e: ClipboardEvent) => {
+      if (!active) return;
       const files = Array.from(e.clipboardData?.files ?? []);
       if (files.length === 0) return;
       e.preventDefault();

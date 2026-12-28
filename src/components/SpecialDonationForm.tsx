@@ -86,8 +86,8 @@ export function SpecialDonationForm({
   const [hitLimit, setHitLimit] = useState(30);
   const [hitIdx, setHitIdx] = useState(0);
   // Extra people on the same card (new records only): each is saved as its own row, with its own amount.
-  const [extras, setExtras] = useState<{ contact: ContactLite | null; query: string; amount: number; paid: number; method: string; note: string; currency: number }[]>([]);
-  const patchExtra = (i: number, p: Partial<{ contact: ContactLite | null; query: string; amount: number; paid: number; method: string; note: string; currency: number }>) =>
+  const [extras, setExtras] = useState<{ contact: ContactLite | null; query: string; amount: number; paid: number; method: string; note: string; currency: number; files: PendingFile[] }[]>([]);
+  const patchExtra = (i: number, p: Partial<{ contact: ContactLite | null; query: string; amount: number; paid: number; method: string; note: string; currency: number; files: PendingFile[] }>) =>
     setExtras((xs) => xs.map((x, j) => (j === i ? { ...x, ...p } : x)));
   const set = (k: keyof typeof form, v: unknown) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -110,6 +110,7 @@ export function SpecialDonationForm({
   };
 
   const [files, setFiles] = useState<PendingFile[]>([]);
+  const [scope, setScope] = useState(-1); // which file box receives a pasted screenshot: -1 = main, else the extra contact
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -130,10 +131,11 @@ export function SpecialDonationForm({
         const created = await api<{ id: number }>("/api/special-donations", { method: "POST", body });
         if (files.length > 0) await uploadFiles(created.id, files);
         for (const x of extras) {
-          await api("/api/special-donations", {
+          const ex = await api<{ id: number }>("/api/special-donations", {
             method: "POST",
             body: { ...body, contactId: x.contact!.id, amount: x.amount, currency: x.currency, note: composeNote(x.note.trim() || form.note, hideFromContact, x.paid, x.method) },
           });
+          if (x.files.length > 0) await uploadFiles(ex.id, x.files);
         }
       }
       onSaved();
@@ -146,7 +148,7 @@ export function SpecialDonationForm({
 
   return (
     <form onSubmit={submit} className="space-y-4">
-      <DonationFiles donationId={record?.id} pending={files} setPending={setFiles} onError={setError} />
+      <DonationFiles donationId={record?.id} pending={files} setPending={setFiles} active={scope === -1} />
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <label className="label">קטגוריה *</label>
@@ -319,7 +321,7 @@ export function SpecialDonationForm({
               <button
               type="button"
               className="text-sm text-brand-600 hover:underline"
-              onClick={() => setExtras((xs) => [...xs, { contact: null, query: "", amount: form.amount, paid: 0, method: "", note: "", currency: form.currency }])}
+              onClick={() => setExtras((xs) => [...xs, { contact: null, query: "", amount: form.amount, paid: 0, method: "", note: "", currency: form.currency, files: [] }])}
             >
               + הוסף איש קשר
             </button>
@@ -335,7 +337,7 @@ export function SpecialDonationForm({
                 ? contacts.filter((c) => words.every((w) => `${fullName(c)} ${c.phone ?? ""}`.includes(w))).slice(0, 8)
                 : [];
               return (
-                <div key={i} className="rounded-lg bg-slate-50 p-2">
+                <div key={i} className="rounded-lg bg-slate-50 p-2" onMouseEnter={() => setScope(i)} onFocusCapture={() => setScope(i)} onMouseLeave={() => setScope(-1)}>
                   <div className="flex items-start gap-2">
                   <div className="relative flex-1">
                     {x.contact ? (
@@ -406,6 +408,9 @@ export function SpecialDonationForm({
                     value={x.note}
                     onChange={(e) => patchExtra(i, { note: e.target.value })}
                   />
+                  <div className="mt-2">
+                    <DonationFiles pending={x.files} setPending={(f) => patchExtra(i, { files: f })} active={scope === i} />
+                  </div>
                 </div>
               );
             })}
@@ -414,7 +419,7 @@ export function SpecialDonationForm({
             <button
               type="button"
               className="mt-3 text-sm font-semibold text-brand-600 hover:underline"
-              onClick={() => setExtras((xs) => [...xs, { contact: null, query: "", amount: form.amount, paid: 0, method: "", note: "", currency: form.currency }])}
+              onClick={() => setExtras((xs) => [...xs, { contact: null, query: "", amount: form.amount, paid: 0, method: "", note: "", currency: form.currency, files: [] }])}
             >
               + הוסף איש קשר
             </button>
