@@ -5,6 +5,7 @@ import { convertToIls } from "@/lib/currency";
 import { sendMail } from "@/lib/mail";
 import { applyShellToDebts } from "@/lib/payment-allocation";
 import { transcribe, matchCategories } from "@/lib/yemot/category-voice";
+import { compose, refreshRecordings } from "@/lib/yemot/recordings";
 import type { Prisma } from "@prisma/client";
 
 // Phone-entered transactions: a Yemot HaMashiach "api" extension calls this URL
@@ -35,7 +36,7 @@ const CURRENCIES: Record<string, { code: number; name: string }> = {
   "6": { code: 756, name: "פרנק שוויצרי" },
 };
 
-const say = (t: string) => `t-${t.replace(/[\u0022\u0027\u05F3\u05F4]/g, "").replace(/[^\u05D0-\u05EA0-9 ]/g, " ").replace(/\s+/g, " ").trim()}`;
+const say = (t: string) => compose(t);
 const reply = (body: string) =>
   new Response(body, { headers: { "Content-Type": "text/plain; charset=utf-8" } });
 const finish = (msg: string) => reply(`id_list_message=${say(msg)}&go_to_folder=/`);
@@ -413,6 +414,7 @@ async function handleInfo(q: URLSearchParams) {
 
 export async function GET(req: Request) {
   const q = new URL(req.url).searchParams;
+  await refreshRecordings();
   const secret = process.env.YEMOT_TX_KEY;
   if (!secret || q.get("key") !== secret) return finish("השלוחה אינה מורשית");
   if (!allowedCaller(q.get("ApiPhone"))) return finish("המספר שלך אינו מורשה לבצע פעולה זו");
