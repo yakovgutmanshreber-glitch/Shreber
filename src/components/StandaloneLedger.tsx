@@ -42,6 +42,7 @@ interface Transaction {
   comment: string | null;
   chargeOptionType: string;
   categoryId: number | null;
+  statusCode?: number | null;
   bank: string | null;
   branch: string | null;
   account: string | null;
@@ -49,6 +50,30 @@ interface Transaction {
   contact: { firstName: string; lastName: string | null } | null;
   category: { category: string } | null;
   obligation: { category: { category: string } | null } | null;
+}
+interface Row {
+  key: string;
+  date: string;
+  o?: Obligation;
+  t?: Transaction;
+}
+const FAILED_CODES = new Set([5, 6, 7, 9, 14, 15, 16, 23]);
+type RowState = "ok" | "bad" | "cancelled";
+const rowState = (r: Row): RowState => {
+  if (r.o) {
+    if (["cancelled", "bank_auth_cancelled", "payment_method_cancelled"].includes(r.o.status)) return "cancelled";
+    if (r.o.status === "init_error") return "bad";
+    return "ok";
+  }
+  const t = r.t!;
+  if (t.transactionType === "credit" || t.statusCode === 22) return "cancelled";
+  if (t.statusCode != null && FAILED_CODES.has(t.statusCode)) return "bad";
+  return "ok";
+};
+function TxStatusChip({ state }: { state: RowState }) {
+  const cls = state === "ok" ? "bg-green-100 text-green-700" : state === "bad" ? "bg-red-100 text-red-700" : "bg-gray-200 text-gray-600";
+  const label = state === "ok" ? "עבר" : state === "bad" ? "לא עבר" : "בוטל / זוכה";
+  return <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${cls}`}>{label}</span>;
 }
 const txCategory = (t: Transaction) => t.category?.category ?? t.obligation?.category?.category ?? null;
 type ObligationDetail = ObligationData & {
@@ -66,7 +91,7 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
   const [txOpen, setTxOpen] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [noNameOpen, setNoNameOpen] = useState(false);
-  const [showObl, setShowObl] = useState(false); // the obligations table is hidden by default: the transactions table is the main view
+  const [statusFilter, setStatusFilter] = useState<"" | RowState>("");
   const [catFilter, setCatFilter] = useState("");
   const [search, setSearch] = useState("");
   const [dateAsc, setDateAsc] = useState(false);
@@ -161,6 +186,16 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
     .filter((o) => o.status === "active")
     .reduce((s, o) => s + Number(o.recurringAmount), 0);
   const totalTx = shownTx.reduce((s, t) => s + Number(t.amount), 0);
+  // ONE table: every obligation, plus every loose transaction that is not already that obligation's payment.
+  const oblRefs = new Set(obligations.map((o) => o.kesherObligationReference).filter(Boolean) as string[]);
+  const rows: Row[] = [
+    ...shown.map((o): Row => ({ key: `o${o.id}`, date: o.startDate, o })),
+    ...shownTx
+      .filter((t) => !(t.kesherObligationReference && oblRefs.has(t.kesherObligationReference)))
+      .map((t): Row => ({ key: `t${t.id}`, date: t.transactionDate, t })),
+  ]
+    .filter((r) => !statusFilter || rowState(r) === statusFilter)
+    .sort((x, y) => byDate(x.date, y.date));
 
   return (
     <div>
@@ -189,9 +224,9 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
       <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="card p-5">
           <div className="text-sm text-gray-500">
-            מספר התחייבויות{catFilter ? ` · ${catFilter}` : ""}
+            מספר רשומות{catFilter ? ` · ${catFilter}` : ""}
           </div>
-          <div className="mt-1 text-2xl font-bold text-gray-800">{shown.length}</div>
+          <div className="mt-1 text-2xl font-bold text-gray-800">{rows.length}</div>
         </div>
         <div className="card p-5">
           <div className="text-sm text-gray-500">סה״כ התחייבויות פעילות (חודשי)</div>
@@ -205,7 +240,7 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
 
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         {shown.length > 0 ? (
-          <span className="text-sm text-gray-400">לחיצה על התחייבות מציגה את כל העסקאות שלה</span>
+          <span className="text-sm text-gray-400">לחיצה על שורה עם ‹ פותחת את פרטי ההתחייבות והעסקאות שלה</span>
         ) : (
           <span />
         )}
@@ -217,6 +252,17 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
+          <label className="text-sm text-gray-500">סטטוס</label>
+          <select
+            className="input max-w-[12rem] !py-1.5 text-sm"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as "" | RowState)}
+          >
+            <option value="">הכל</option>
+            <option value="ok">עבר</option>
+            <option value="bad">לא עבר</option>
+            <option value="cancelled">בוטל / זוכה</option>
+          </select>
           <label className="text-sm text-gray-500">קטגוריה</label>
           <select
             className="input max-w-[16rem] !py-1.5 text-sm"
@@ -233,109 +279,84 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
         </div>
       </div>
 
-      <div className="mb-2">
-        <button type="button" className="btn-secondary text-sm" onClick={() => setShowObl((v) => !v)}>
-          {showObl ? "▲ הסתר התחייבויות" : `▼ הצג התחייבויות (${shown.length})`}
-        </button>
-      </div>
       {loading ? (
         <div className="card p-8 text-center text-gray-400">טוען…</div>
-      ) : !showObl ? null : shown.length === 0 ? (
-        <EmptyState message={search || catFilter ? "אין התחייבויות תואמות" : "אין התחייבויות"} />
+      ) : rows.length === 0 ? (
+        <EmptyState message={search || catFilter || statusFilter ? "אין רשומות תואמות" : "אין רשומות"} />
       ) : (
         <div className="card overflow-x-auto">
           <table className="w-full">
             <thead className="border-b border-gray-200 bg-gray-50">
               <tr>
+                <th className="th cursor-pointer select-none" onClick={() => setDateAsc((v) => !v)} title="מיון לפי תאריך">
+                  תאריך {dateAsc ? "▲" : "▼"}
+                </th>
+                <th className="th">לקוח</th>
                 <th className="th">קטגוריה</th>
                 <th className="th">סכום</th>
-                <th className="th">תשלומים</th>
                 <th className="th">אמצעי</th>
                 <th className="th">אסמכתא קשר</th>
-                <th className="th cursor-pointer select-none" onClick={() => setDateAsc((v) => !v)} title="מיון לפי תאריך">
-                  התחלה {dateAsc ? "▲" : "▼"}
-                </th>
-                <th className="th">עסקאות</th>
                 <th className="th">סטטוס</th>
+                <th className="th">הערה</th>
                 <th className="th"></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {shown.map((o) => (
-                <tr
-                  key={o.id}
-                  className="cursor-pointer hover:bg-gray-50"
-                  onClick={() => openObligation(o.id)}
-                >
-                  <td className="td font-medium">{o.category?.category ?? "—"}</td>
-                  <td className="td">{formatMoney(o.recurringAmount, o.currency, o.amountIls)}</td>
-                  <td className="td">{o.numPayments === 9999 ? "ללא הגבלה" : o.numPayments}</td>
-                  <td className="td">{statusLabel(PAYMENT_METHOD, o.paymentMethod)}</td>
-                  <td className="td num text-xs text-gray-500" dir="ltr">{o.kesherObligationReference || "—"}</td>
-                  <td className="td">{formatDate(o.startDate)}</td>
-                  <td className="td">{o._count.transactions}</td>
-                  <td className="td">
-                    <ObligationStatusBadge status={o.status} />
-                  </td>
-                  <td className="td text-left text-brand-600">‹</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {!loading && shownTx.length > 0 && (
-        <div className="mt-6">
-          <h3 className="mb-2 text-sm font-semibold text-gray-500">עסקאות ({shownTx.length})</h3>
-          <div className="card overflow-x-auto">
-            <table className="w-full">
-              <thead className="border-b border-gray-200 bg-gray-50">
-                <tr>
-                  <th className="th cursor-pointer select-none" onClick={() => setDateAsc((v) => !v)} title="מיון לפי תאריך">
-                    תאריך {dateAsc ? "▲" : "▼"}
-                  </th>
-                  <th className="th">לקוח</th>
-                  <th className="th">קטגוריה</th>
-                  <th className="th">סכום</th>
-                  <th className="th">{kind === "expense" ? "עבר ל" : "עבר מי"}</th>
-                  <th className="th">אמצעי</th>
-                  <th className="th">אסמכתא קשר</th>
-                  <th className="th">הערה</th>
-                  <th className="th"></th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100">
-                {shownTx.map((t, idx) => {
-                  const month = (x: Transaction) =>
-                    new Date(x.transactionDate).toLocaleDateString("he-IL", { month: "long", year: "numeric", timeZone: "Asia/Jerusalem" });
-                  const mKey = month(t);
-                  const newMonth = idx === 0 || month(shownTx[idx - 1]) !== mKey;
-                  const inMonth = newMonth ? shownTx.filter((x) => month(x) === mKey) : [];
-                  const monthSum = inMonth.reduce((a, x) => a + Number(x.amountIls ?? x.amount), 0);
-                  return (
-                  <Fragment key={t.id}>
-                  {newMonth && (
-                    <tr className="bg-brand-50">
-                      <td colSpan={9} className="px-4 py-2 text-sm font-semibold text-brand-700">
-                        {mKey} · {inMonth.length} עסקאות · {formatCurrency(monthSum)}
-                      </td>
-                    </tr>
-                  )}
-                  <tr className="hover:bg-gray-50">
-                    <td className="td num whitespace-nowrap text-gray-500">{formatDate(t.transactionDate)}</td>
-                    <td className="td">
-                      {t.contact ? `${t.contact.firstName} ${t.contact.lastName ?? ""}`.trim() : "—"}
-                    </td>
-                    <td className="td font-medium">{txCategory(t) ?? "—"}</td>
-                    <td className="td">{formatMoney(t.amount, t.currency, t.amountIls)}</td>
-                    <td className="td text-gray-600">{t.transferredTo || "—"}</td>
-                    <td className="td text-gray-500">{statusLabel(PAYMENT_METHOD, t.chargeOptionType)}</td>
-                    <td className="td num text-xs text-gray-500" dir="ltr">
-                      {t.kesherObligationReference || t.kesherNumTransaction || "—"}
-                    </td>
-                    <td className="td text-gray-500">{t.comment || ""}</td>
-                    <td className="td whitespace-nowrap text-left">
+              {rows.map((r, idx) => {
+                const monthOf = (x: Row) =>
+                  new Date(x.date).toLocaleDateString("he-IL", { month: "long", year: "numeric", timeZone: "Asia/Jerusalem" });
+                const mKey = monthOf(r);
+                const newMonth = idx === 0 || monthOf(rows[idx - 1]) !== mKey;
+                const inMonth = newMonth ? rows.filter((x) => monthOf(x) === mKey) : [];
+                const monthSum = inMonth
+                  .filter((x) => rowState(x) === "ok")
+                  .reduce((a, x) => a + Number(x.o ? x.o.amountIls ?? x.o.recurringAmount : x.t!.amountIls ?? x.t!.amount), 0);
+                const o = r.o;
+                const t = r.t;
+                return (
+                  <Fragment key={r.key}>
+                    {newMonth && (
+                      <tr className="bg-brand-50">
+                        <td colSpan={9} className="px-4 py-2 text-sm font-semibold text-brand-700">
+                          {mKey} · {inMonth.length} רשומות · עבר: {formatCurrency(monthSum)}
+                        </td>
+                      </tr>
+                    )}
+                    {o ? (
+                      <tr className="cursor-pointer hover:bg-gray-50" onClick={() => openObligation(o.id)}>
+                        <td className="td num whitespace-nowrap text-gray-500">{formatDate(o.startDate)}</td>
+                        <td className="td">{o.payerName || "—"}</td>
+                        <td className="td font-medium">{o.category?.category ?? "—"}</td>
+                        <td className="td">
+                          {formatMoney(o.recurringAmount, o.currency, o.amountIls)}
+                          {o.numPayments > 1 && (
+                            <span className="mr-1 text-xs text-gray-400">
+                              × {o.numPayments === 9999 ? "ללא הגבלה" : o.numPayments}
+                            </span>
+                          )}
+                        </td>
+                        <td className="td text-gray-500">{statusLabel(PAYMENT_METHOD, o.paymentMethod)}</td>
+                        <td className="td num text-xs text-gray-500" dir="ltr">{o.kesherObligationReference || "—"}</td>
+                        <td className="td"><ObligationStatusBadge status={o.status} /></td>
+                        <td className="td text-gray-500">{o.comment || ""}</td>
+                        <td className="td text-left text-brand-600">‹</td>
+                      </tr>
+                    ) : (
+                      t && (
+                        <tr className="hover:bg-gray-50">
+                          <td className="td num whitespace-nowrap text-gray-500">{formatDate(t.transactionDate)}</td>
+                          <td className="td">
+                            {t.contact ? `${t.contact.firstName} ${t.contact.lastName ?? ""}`.trim() : t.transferredTo || "—"}
+                          </td>
+                          <td className="td font-medium">{txCategory(t) ?? "—"}</td>
+                          <td className="td">{formatMoney(t.amount, t.currency, t.amountIls)}</td>
+                          <td className="td text-gray-500">{statusLabel(PAYMENT_METHOD, t.chargeOptionType)}</td>
+                          <td className="td num text-xs text-gray-500" dir="ltr">
+                            {t.kesherObligationReference || t.kesherNumTransaction || "—"}
+                          </td>
+                          <td className="td"><TxStatusChip state={rowState(r)} /></td>
+                          <td className="td text-gray-500">{t.comment || ""}</td>
+                          <td className="td whitespace-nowrap text-left">
                       {t.source === "api" ? (
                         t.kesherNumTransaction ? (
                           <ConfirmButton
@@ -365,13 +386,14 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
                         </>
                       )}
                     </td>
-                  </tr>
+                        </tr>
+                      )
+                    )}
                   </Fragment>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
 
