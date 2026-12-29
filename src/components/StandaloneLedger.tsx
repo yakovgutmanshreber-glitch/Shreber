@@ -196,6 +196,16 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
   ]
     .filter((r) => !statusFilter || rowState(r) === statusFilter)
     .sort((x, y) => byDate(x.date, y.date));
+  // Month headers: computed once per render in a single pass (formatting dates per row inside the JSX was slow).
+  const monthFmt = new Intl.DateTimeFormat("he-IL", { month: "long", year: "numeric", timeZone: "Asia/Jerusalem" });
+  const monthKeys = rows.map((r) => monthFmt.format(new Date(r.date)));
+  const monthInfo = new Map<string, { count: number; sum: number }>();
+  rows.forEach((r, i) => {
+    const info = monthInfo.get(monthKeys[i]) ?? { count: 0, sum: 0 };
+    info.count += 1;
+    if (rowState(r) === "ok") info.sum += Number(r.o ? r.o.amountIls ?? r.o.recurringAmount : r.t!.amountIls ?? r.t!.amount);
+    monthInfo.set(monthKeys[i], info);
+  });
 
   return (
     <div>
@@ -303,14 +313,10 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
             </thead>
             <tbody className="divide-y divide-gray-100">
               {rows.map((r, idx) => {
-                const monthOf = (x: Row) =>
-                  new Date(x.date).toLocaleDateString("he-IL", { month: "long", year: "numeric", timeZone: "Asia/Jerusalem" });
-                const mKey = monthOf(r);
-                const newMonth = idx === 0 || monthOf(rows[idx - 1]) !== mKey;
-                const inMonth = newMonth ? rows.filter((x) => monthOf(x) === mKey) : [];
-                const monthSum = inMonth
-                  .filter((x) => rowState(x) === "ok")
-                  .reduce((a, x) => a + Number(x.o ? x.o.amountIls ?? x.o.recurringAmount : x.t!.amountIls ?? x.t!.amount), 0);
+                const mKey = monthKeys[idx];
+                const newMonth = idx === 0 || monthKeys[idx - 1] !== mKey;
+                const inMonth = newMonth ? monthInfo.get(mKey)! : { count: 0, sum: 0 };
+                const monthSum = inMonth.sum;
                 const o = r.o;
                 const t = r.t;
                 return (
@@ -318,7 +324,7 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
                     {newMonth && (
                       <tr className="bg-brand-50">
                         <td colSpan={9} className="px-4 py-2 text-sm font-semibold text-brand-700">
-                          {mKey} · {inMonth.length} רשומות · עבר: {formatCurrency(monthSum)}
+                          {mKey} · {inMonth.count} רשומות · עבר: {formatCurrency(monthSum)}
                         </td>
                       </tr>
                     )}
