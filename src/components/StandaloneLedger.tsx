@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { Fragment, useEffect, useState, useCallback } from "react";
 import { deleteTransactionEverywhere } from "@/lib/deleteTransaction";
 import { api } from "@/lib/client";
 import { formatCurrency, formatMoney, formatDate } from "@/lib/format";
@@ -66,6 +66,7 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
   const [txOpen, setTxOpen] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [noNameOpen, setNoNameOpen] = useState(false);
+  const [showObl, setShowObl] = useState(false); // the obligations table is hidden by default: the transactions table is the main view
   const [catFilter, setCatFilter] = useState("");
   const [search, setSearch] = useState("");
   const [dateAsc, setDateAsc] = useState(false);
@@ -232,9 +233,14 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
         </div>
       </div>
 
+      <div className="mb-2">
+        <button type="button" className="btn-secondary text-sm" onClick={() => setShowObl((v) => !v)}>
+          {showObl ? "▲ הסתר התחייבויות" : `▼ הצג התחייבויות (${shown.length})`}
+        </button>
+      </div>
       {loading ? (
         <div className="card p-8 text-center text-gray-400">טוען…</div>
-      ) : shown.length === 0 ? (
+      ) : !showObl ? null : shown.length === 0 ? (
         <EmptyState message={search || catFilter ? "אין התחייבויות תואמות" : "אין התחייבויות"} />
       ) : (
         <div className="card overflow-x-auto">
@@ -300,8 +306,23 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {shownTx.map((t) => (
-                  <tr key={t.id} className="hover:bg-gray-50">
+                {shownTx.map((t, idx) => {
+                  const month = (x: Transaction) =>
+                    new Date(x.transactionDate).toLocaleDateString("he-IL", { month: "long", year: "numeric", timeZone: "Asia/Jerusalem" });
+                  const mKey = month(t);
+                  const newMonth = idx === 0 || month(shownTx[idx - 1]) !== mKey;
+                  const inMonth = newMonth ? shownTx.filter((x) => month(x) === mKey) : [];
+                  const monthSum = inMonth.reduce((a, x) => a + Number(x.amountIls ?? x.amount), 0);
+                  return (
+                  <Fragment key={t.id}>
+                  {newMonth && (
+                    <tr className="bg-brand-50">
+                      <td colSpan={9} className="px-4 py-2 text-sm font-semibold text-brand-700">
+                        {mKey} · {inMonth.length} עסקאות · {formatCurrency(monthSum)}
+                      </td>
+                    </tr>
+                  )}
+                  <tr className="hover:bg-gray-50">
                     <td className="td num whitespace-nowrap text-gray-500">{formatDate(t.transactionDate)}</td>
                     <td className="td">
                       {t.contact ? `${t.contact.firstName} ${t.contact.lastName ?? ""}`.trim() : "—"}
@@ -345,7 +366,9 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
                       )}
                     </td>
                   </tr>
-                ))}
+                  </Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </div>
