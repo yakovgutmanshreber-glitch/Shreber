@@ -668,7 +668,25 @@ export default function ContactProfile({ params }: { params: Promise<{ id: strin
                                 onClick={() => setOpenOblId(o.id)}
                               >
                                 <td className="td num text-gray-500">
-                                  {o.kesherObligationReference ?? <span className="text-gray-400">ידני</span>}
+                                  {(() => {
+                                    // A part of a payment split between categories: ✂ + the reference of the whole payment.
+                                    const sp = txs.find((t) => (t.comment ?? "").startsWith("חלק מעסקת קשר"));
+                                    const splitRef = sp
+                                      ? (sp as { kesherObligationReference?: string | null }).kesherObligationReference ||
+                                        (sp.comment ?? "").slice("חלק מעסקת קשר".length).trim().split(" ")[0]
+                                      : null;
+                                    const ref = o.kesherObligationReference ?? (splitRef && !splitRef.startsWith("#") ? splitRef : null);
+                                    return (
+                                      <>
+                                        {sp && (
+                                          <span className="ml-1 text-gray-700" title="חלק מעסקה שחולקה בין קטגוריות">
+                                            ✂
+                                          </span>
+                                        )}
+                                        {ref ?? <span className="text-gray-400">ידני</span>}
+                                      </>
+                                    );
+                                  })()}
 
                                 </td>
                                 <td className="td">
