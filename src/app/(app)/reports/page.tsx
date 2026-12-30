@@ -488,9 +488,15 @@ function TransactionsReport() {
   }, [load]);
 
   // Distinct categories present in the loaded range (for the filter chips).
-  const allCats = [...new Set(rows.map((r) => r.category).filter((c): c is string => !!c))].sort(
-    (a, b) => a.localeCompare(b, "he"),
-  );
+  // Every category in the system (so an old/unused one is still selectable), plus any name found in the rows.
+  const [catNames, setCatNames] = useState<string[]>([]);
+  useEffect(() => {
+    api<{ category: string }[]>("/api/categories")
+      .then((l) => setCatNames(l.map((c) => c.category)))
+      .catch(() => {});
+  }, []);
+  const inRange = new Set(rows.map((r) => r.category).filter((c): c is string => !!c));
+  const allCats = [...new Set([...catNames, ...inRange])].sort((a, b) => a.localeCompare(b, "he"));
   const filtered = cats.size ? rows.filter((r) => r.category != null && cats.has(r.category)) : rows;
   const passed = filtered.filter((r) => r.passed);
   const failed = filtered.filter((r) => !r.passed);
@@ -565,8 +571,14 @@ function TransactionsReport() {
               הכל
             </button>
             {allCats.map((c) => (
-              <button key={c} type="button" onClick={() => toggleCat(c)} className={chipCls(cats.has(c))}>
-                {c}
+              <button
+                key={c}
+                type="button"
+                onClick={() => toggleCat(c)}
+                className={chipCls(cats.has(c))}
+                title={inRange.has(c) ? undefined : "אין תנועות בקטגוריה זו בטווח התאריכים שנבחר"}
+              >
+                {c}{!inRange.has(c) && " (0)"}
               </button>
             ))}
           </div>
