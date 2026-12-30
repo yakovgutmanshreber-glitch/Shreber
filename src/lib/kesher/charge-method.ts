@@ -8,7 +8,7 @@ export function methodFromText(v: unknown): ChargeMethod | null {
   if (t.includes("מזומן") || low.includes("cash")) return "cash";
   if (t.includes("המחאה") || t.includes("שיק") || t.includes("צ'ק") || low.includes("check") || low.includes("cheque")) return "check";
   if (t.includes("העברה") || t.includes("בנק") || t.includes("הו\"ק") || low.includes("bank")) return "bank";
-  if (t.includes("ביט") || low.includes("bit")) return "bit";
+  if (t.includes("ביט") || /\bbit\b/.test(low)) return "bit";
   if (t.includes("אשראי") || low.includes("credit") || low.includes("card")) return "credit";
   return null;
 }

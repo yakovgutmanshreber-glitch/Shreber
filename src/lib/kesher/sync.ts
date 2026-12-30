@@ -11,6 +11,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { kesher } from "./client";
+import { methodFromText, methodFromCode } from "./charge-method";
 import { openDebts } from "@/lib/payment-allocation";
 
 function s(v: unknown): string | undefined {
@@ -30,12 +31,36 @@ export function currencyToCode(v: unknown): number {
 }
 
 function chargeOptionToEnum(v: unknown): "credit" | "bank" | "cash" | "check" | "bit" {
-  const t = String(v ?? "");
-  if (t.includes("מזומן")) return "cash";
-  if (t.includes("המחאה") || t.includes("צ")) return "check";
-  if (t.includes("העברה") || t.includes("בנק") || t.includes("הו")) return "bank";
-  if (t.includes("ביט")) return "bit";
-  return "credit"; // אשראי / default
+  return methodFromText(v) ?? "credit"; // אשראי / default
+}
+
+/**
+ * Payment method of a Kesher report row. Reads the label (Hebrew or English) from the usual fields;
+ * when Kesher gives none we can read and the row has NO card number, it is not a card payment → bank
+ * (instead of defaulting everything to credit).
+ */
+function methodOfRow(r: Record<string, unknown>): "credit" | "bank" | "cash" | "check" | "bit" {
+  const co = r.ChargeOption && typeof r.ChargeOption === "object" ? (r.ChargeOption as Record<string, unknown>) : null;
+  const candidates: unknown[] = [
+    r.ChargeOptionType,
+    r.ChargeOptionName,
+    r.PaymentMethod,
+    r.PaymentType,
+    r.PaymentMethodName,
+    co?.Name,
+    co?.Description,
+  ];
+  for (const c of candidates) {
+    if (c == null || typeof c === "object") continue;
+    const m = /^\d+$/.test(String(c).trim()) ? methodFromCode(c) : methodFromText(c);
+    if (m) return m;
+  }
+  if (co?.Type != null) {
+    const m = methodFromCode(co.Type);
+    if (m) return m;
+  }
+  const hasCard = String(r.NumCard ?? "").replace(/\D/g, "").length >= 4 || String(r.Token ?? "").length > 0;
+  return hasCard ? "credit" : "bank";
 }
 
 function transactionTypeToEnum(v: unknown): "debit" | "credit" {
@@ -255,7 +280,7 @@ export async function importTransactions(
               numPayments: Number(r.NumPayments ?? 9999),
               startDate: new Date(),
               status: "active",
-              paymentMethod: chargeOptionToEnum(r.ChargeOptionType),
+              paymentMethod: methodOfRow(r),
             },
           });
           result.obligationsCreated++;
@@ -280,7 +305,7 @@ export async function importTransactions(
       currency: currencyToCode(r.Currency),
       transactionDate: r.TranDate ? new Date(String(r.TranDate)) : new Date(),
       transactionType: transactionTypeToEnum(r.TransactionType),
-      chargeOptionType: chargeOptionToEnum(r.ChargeOptionType),
+      chargeOptionType: methodOfRow(r),
       statusCode: r.StatusCode !== undefined && r.StatusCode !== null ? Number(r.StatusCode) : null,
       statusText: s(r.Status),
       cardLast4: last4(r.NumCard),
@@ -452,7 +477,7 @@ export async function adoptKesherObligation(opts: {
           String(matched[matched.length - 1].TranDate ?? now.toISOString()),
         ),
         status: obligationStatus,
-        paymentMethod: chargeOptionToEnum(latest.ChargeOptionType),
+        paymentMethod: methodOfRow(latest),
         comment: `יובא מקשר (אסמכתא ${ref})`,
       },
     });
@@ -481,7 +506,7 @@ export async function adoptKesherObligation(opts: {
   if (
     cardToken &&
     linkContactId &&
-    chargeOptionToEnum(latest.ChargeOptionType) === "credit"
+    methodOfRow(latest) === "credit"
   ) {
     let card = await prisma.creditCard.findFirst({
       where: { contactId: linkContactId, token: cardToken },
@@ -526,7 +551,7 @@ export async function adoptKesherObligation(opts: {
       currency: currencyToCode(r.Currency),
       transactionDate: r.TranDate ? new Date(String(r.TranDate)) : new Date(),
       transactionType: transactionTypeToEnum(r.TransactionType),
-      chargeOptionType: chargeOptionToEnum(r.ChargeOptionType),
+      chargeOptionType: methodOfRow(r),
       statusCode:
         r.StatusCode !== undefined && r.StatusCode !== null ? Number(r.StatusCode) : null,
       statusText: s(r.Status),
@@ -631,7 +656,7 @@ export async function importCardFromKesher(opts: {
     return t && /^\d{12,}$/.test(t) ? t : undefined;
   };
   const cardRow =
-    matched.find((r) => validToken(r) && chargeOptionToEnum(r.ChargeOptionType) === "credit") ??
+    matched.find((r) => validToken(r) && methodOfRow(r) === "credit") ??
     matched.find((r) => validToken(r));
   const token = cardRow ? validToken(cardRow) : undefined;
   if (!token || !cardRow) {
@@ -920,7 +945,7 @@ export async function bulkAdoptByPhone(
         chargeDay: new Date(String(latest.TranDate)).getDate() || 1,
         startDate: new Date(String(matched[matched.length - 1].TranDate ?? now.toISOString())),
         status: "active",
-        paymentMethod: chargeOptionToEnum(latest.ChargeOptionType),
+        paymentMethod: methodOfRow(latest),
         comment: `יובא מקשר (אסמכתא ${ref})`,
       });
       // Placeholder so a repeated ref isn't queued twice.
@@ -964,7 +989,7 @@ export async function bulkAdoptByPhone(
     if (
       token &&
       /^\d{12,}$/.test(token) &&
-      chargeOptionToEnum(w.latest.ChargeOptionType) === "credit" &&
+      methodOfRow(w.latest) === "credit" &&
       !cardSeen.has(cardKey(w.contactId, token))
     ) {
       cardSeen.add(cardKey(w.contactId, token));
@@ -1003,7 +1028,7 @@ export async function bulkAdoptByPhone(
         currency: currencyToCode(r.Currency),
         transactionDate: r.TranDate ? new Date(String(r.TranDate)) : new Date(),
         transactionType: transactionTypeToEnum(r.TransactionType),
-        chargeOptionType: chargeOptionToEnum(r.ChargeOptionType),
+        chargeOptionType: methodOfRow(r),
         statusCode: r.StatusCode !== undefined && r.StatusCode !== null ? Number(r.StatusCode) : null,
         statusText: s(r.Status),
         cardLast4: last4(r.NumCard),
@@ -1046,7 +1071,7 @@ export async function bulkAdoptByPhone(
       currency: 1,
       transactionDate: r.TranDate ? new Date(String(r.TranDate)) : new Date(),
       transactionType: transactionTypeToEnum(r.TransactionType),
-      chargeOptionType: chargeOptionToEnum(r.ChargeOptionType),
+      chargeOptionType: methodOfRow(r),
       statusCode: Number(r.StatusCode),
       statusText: s(r.Status),
       cardLast4: last4(r.NumCard),
@@ -1081,7 +1106,7 @@ export async function bulkAdoptByPhone(
           numPayments: 1,
           startDate: r.TranDate ? new Date(String(r.TranDate)) : new Date(),
           status: "finished",
-          paymentMethod: chargeOptionToEnum(r.ChargeOptionType),
+          paymentMethod: methodOfRow(r),
           comment: `יובא מקשר (אסמכתא ${a.ref})`,
         },
       });
@@ -1231,7 +1256,7 @@ export async function bulkAdoptByCategory(
           chargeDay: new Date(String(latest.TranDate)).getDate() || 1,
           startDate: new Date(String(matched[matched.length - 1].TranDate ?? now.toISOString())),
           status,
-          paymentMethod: chargeOptionToEnum(latest.ChargeOptionType),
+          paymentMethod: methodOfRow(latest),
           comment: `יובא מקשר (אסמכתא ${ref})`,
         },
         select: { id: true, categoryId: true, status: true },
@@ -1265,7 +1290,7 @@ export async function bulkAdoptByCategory(
         currency: currencyToCode(r.Currency),
         transactionDate: r.TranDate ? new Date(String(r.TranDate)) : new Date(),
         transactionType: transactionTypeToEnum(r.TransactionType),
-        chargeOptionType: chargeOptionToEnum(r.ChargeOptionType),
+        chargeOptionType: methodOfRow(r),
         statusCode: r.StatusCode !== undefined && r.StatusCode !== null ? Number(r.StatusCode) : null,
         statusText: s(r.Status),
         cardLast4: last4(r.NumCard),
@@ -1440,7 +1465,7 @@ async function attachRow(obl: OblWithContact, r: Record<string, unknown>): Promi
     currency: currencyToCode(r.Currency),
     transactionDate: r.TranDate ? new Date(String(r.TranDate)) : new Date(),
     transactionType: transactionTypeToEnum(r.TransactionType),
-    chargeOptionType: chargeOptionToEnum(r.ChargeOptionType),
+    chargeOptionType: methodOfRow(r),
     statusCode: r.StatusCode != null ? Number(r.StatusCode) : null,
     statusText: s(r.Status),
     cardLast4: last4(r.NumCard),
