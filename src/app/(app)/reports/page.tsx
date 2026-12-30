@@ -9,6 +9,7 @@ import { PAYMENT_METHOD, statusLabel } from "@/lib/constants";
 import { Modal, PageHeader, EmptyState, ConfirmButton, TxStatusBadge, ObligationStatusBadge } from "@/components/ui";
 import { ObligationDetailModal } from "@/components/ObligationDetailModal";
 import type { ObligationData, SavedCard } from "@/components/ObligationForm";
+import { CategoryFilter } from "@/components/CategoryFilter";
 import { TransactionForm, type TransactionData } from "@/components/TransactionForm";
 
 interface Row {
@@ -537,22 +538,7 @@ function ObligationsReport() {
           {filtered.length} התחייבויות · סה״כ (בלי מבוטלות) <b className="num text-slate-800">{formatCurrency(total)}</b>
         </div>
       </div>
-      {allCats.length > 0 && (
-        <div>
-          <div className="mb-1.5 text-xs font-semibold text-slate-400">סינון לפי קטגוריה (אפשר לבחור כמה)</div>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => setCatList([])} className={chip(cats.size === 0)}>
-              הכל
-            </button>
-            {allCats.map((c) => (
-              <button key={c} type="button" onClick={() => toggle(c)} className={chip(cats.has(c))}>
-                {c}
-                {!present.has(c) && " (0)"}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+      <CategoryFilter all={allCats} present={present} selected={cats} onChange={(n) => setCatList([...n])} />
       {loading ? (
         <div className="card p-6 text-sm text-slate-400">טוען…</div>
       ) : filtered.length === 0 ? (
@@ -715,28 +701,9 @@ function TransactionsReport() {
         </button>
       </div>
 
-      {/* Category filter — multi-select chips (none selected = all) */}
-      {allCats.length > 0 && (
-        <div className="mb-4">
-          <div className="mb-1.5 text-xs font-semibold text-slate-400">סינון לפי קטגוריה (אפשר לבחור כמה)</div>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => setCats(new Set())} className={chipCls(cats.size === 0)}>
-              הכל
-            </button>
-            {allCats.map((c) => (
-              <button
-                key={c}
-                type="button"
-                onClick={() => toggleCat(c)}
-                className={chipCls(cats.has(c))}
-                title={inRange.has(c) ? undefined : "אין תנועות בקטגוריה זו בטווח התאריכים שנבחר"}
-              >
-                {c}{!inRange.has(c) && " (0)"}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+      <div className="mb-4">
+        <CategoryFilter all={allCats} present={inRange} selected={cats} onChange={setCats} />
+      </div>
 
       {/* Summary */}
       <div className="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
