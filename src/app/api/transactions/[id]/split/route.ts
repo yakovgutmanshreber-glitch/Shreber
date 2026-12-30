@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { handler, serialize, ApiError } from "@/lib/api";
 import { SPLIT_PREFIX } from "@/lib/payment-allocation";
+import { syncDonationFromObligation } from "@/lib/donation-obligation";
 import { z } from "zod";
 
 // POST /api/transactions/[id]/split { amount, categoryId }
@@ -46,6 +47,7 @@ export const POST = handler(async (req, ctx) => {
         comment: `חלק מעסקה מפוצלת (${cat.category})`,
       },
     });
+    await syncDonationFromObligation(db, holder.id); // a donation-category part appears in the donations tab too
     await db.transaction.update({
       where: { id: tx.id },
       data: { amount: rest, amountIls: ilsOf(rest), comment: note },

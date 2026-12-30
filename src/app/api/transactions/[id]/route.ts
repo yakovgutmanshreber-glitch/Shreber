@@ -4,6 +4,7 @@ import { transactionSchema } from "@/lib/schemas";
 import { kesher, KesherConfigError } from "@/lib/kesher/client";
 import { SPLIT_PREFIX } from "@/lib/payment-allocation";
 import { transmittedAlready } from "@/lib/obligation-delete";
+import { syncDonationFromObligation } from "@/lib/donation-obligation";
 
 async function getId(ctx: { params: Promise<Record<string, string>> }) {
   const { id } = await ctx.params;
@@ -16,11 +17,21 @@ export const PATCH = handler(async (req, ctx) => {
   const id = await getId(ctx);
   const body = await req.json();
   const data = transactionSchema.partial().parse(body);
+  const before = await prisma.transaction.findUnique({ where: { id }, select: { categoryId: true, obligationId: true } });
   const transaction = await prisma.transaction.update({
     where: { id },
     data,
     include: { obligation: true, contact: true },
   });
+  // A category picked on the transaction itself: when it is the ONLY charge of its obligation, the
+  // obligation follows (and the תרומות לפי קטגוריה row with it). With several charges the obligation keeps its own.
+  if (data.categoryId !== undefined && before && data.categoryId !== before.categoryId && before.obligationId) {
+    const count = await prisma.transaction.count({ where: { obligationId: before.obligationId } });
+    if (count === 1) {
+      await prisma.obligation.update({ where: { id: before.obligationId }, data: { categoryId: data.categoryId ?? null } });
+      await prisma.$transaction((tx) => syncDonationFromObligation(tx, before.obligationId!));
+    }
+  }
   return serialize(transaction);
 });
 
