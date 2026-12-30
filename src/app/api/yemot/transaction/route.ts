@@ -95,7 +95,7 @@ async function sendCardLink(contact: { id: number }, q: URLSearchParams, amount:
   } catch {
     /* never block the hand-over */
   }
-  return reply(`id_list_message=${say("מעביר לסליקה מאובטחת. יש להקיש שוב את מספר הטלפון של התורם ואת הסכום")}&go_to_folder=/5/90`);
+  return reply(`id_list_message=${say("מעביר לסליקה מאובטחת")}&go_to_folder=/5/90`);
 }
 
 async function sendCardLinkByMail(contact: { id: number; firstName: string | null; lastName: string | null; email: string | null; phone: string | null; tz: string | null }) {
