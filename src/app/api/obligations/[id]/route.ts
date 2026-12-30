@@ -152,6 +152,9 @@ export const PATCH = handler(async (req, ctx) => {
   // A category change moves the obligation in/out of תרומות מיוחדות: keep its donation row in step.
   if (data.categoryId !== undefined && data.categoryId !== existing.categoryId) {
     await prisma.$transaction((tx) => syncDonationFromObligation(tx, id));
+    // The obligation's transactions follow it: any of them that carries its own (older) category
+    // would otherwise keep showing — and being reported — under the previous one.
+    await prisma.transaction.updateMany({ where: { obligationId: id }, data: { categoryId: data.categoryId ?? null } });
   }
 
   // Unlinking an obligation from a contact (→ הכנסות, standalone): detach its
