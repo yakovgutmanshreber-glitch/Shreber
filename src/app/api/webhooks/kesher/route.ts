@@ -374,7 +374,7 @@ async function upsertObligation(body: Record<string, unknown>): Promise<"process
       data: {
         kind: "income",
         contactId,
-        ...(isIncome && pend?.categoryId ? { categoryId: pend.categoryId } : {}),
+        ...(pend?.categoryId ? { categoryId: pend.categoryId } : {}),
         kesherObligationReference: ref,
         chargeType: "recurring",
         recurringAmount: toAmount(pick(body, "Sum", "sum")) ?? 0,

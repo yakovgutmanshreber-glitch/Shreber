@@ -80,7 +80,7 @@ function allowedCaller(phone: string | null): boolean {
 // the site through Kesher's webhook. Yemot does not carry the typed values over, so the donor
 // types the phone and the amount again there.
 // (The older e-mailed secure-link flow is kept below as sendCardLinkByMail, disabled.)
-async function sendCardLink(contact: { id: number }, q: URLSearchParams, amount: number, currency: number) {
+async function sendCardLink(contact: { id: number }, q: URLSearchParams, amount: number, currency: number, categoryId?: number) {
   void sendCardLinkByMail;
   // Remember who the card is for: Kesher's message carries only the caller's phone, so the webhook uses
   // this pending record (same phone, within 15 minutes) to attach the payment and the card to the donor.
@@ -89,7 +89,7 @@ async function sendCardLink(contact: { id: number }, q: URLSearchParams, amount:
       data: {
         entityType: "pending-card",
         status: "pending",
-        payload: JSON.stringify({ callerPhone: q.get("ApiPhone") ?? "", contactId: contact.id, amount, currency }),
+        payload: JSON.stringify({ callerPhone: q.get("ApiPhone") ?? "", contactId: contact.id, amount, currency, categoryId: categoryId ?? null }),
       },
     });
   } catch {
@@ -516,7 +516,11 @@ export async function GET(req: Request) {
       const key = i === 0 ? "method" : `method${i}`;
       const v = q.get(key) ?? "";
       if (!(v in METHODS) && v !== "5") return ask(methodMenu, key, 1, 1, "No");
-      if (v === "5") return await sendCardLink(contact, q, 0, 1);
+      if (v === "5") {
+        const vc = await voiceCategory(q);
+        if ("res" in vc) return vc.res;
+        return await sendCardLink(contact, q, 0, 1, vc.categoryId);
+      }
       if (v === "4" && !card) {
         const nc = q.get(`nc${i}`) ?? "";
         if (!["0", "1", "2"].includes(nc)) {
@@ -529,7 +533,11 @@ export async function GET(req: Request) {
           );
         }
         if (nc === "0") return reply("go_to_folder=/");
-        if (nc === "1") return await sendCardLink(contact, q, 0, 1);
+        if (nc === "1") {
+          const vc = await voiceCategory(q);
+          if ("res" in vc) return vc.res;
+          return await sendCardLink(contact, q, 0, 1, vc.categoryId);
+        }
         continue; // 2 = back: ask the method again
       }
       m = METHODS[v];
