@@ -62,6 +62,34 @@ export function ObligationDetailModal({
       setImpBusy(false);
     }
   }
+  // Split one payment between two categories.
+  const [splitTx, setSplitTx] = useState<{ id: number; total: number; currency: number } | null>(null);
+  const [splitAmount, setSplitAmount] = useState("");
+  const [splitCat, setSplitCat] = useState("");
+  const [splitCats, setSplitCats] = useState<{ id: number; mainCategory: string; category: string }[]>([]);
+  const [splitBusy, setSplitBusy] = useState(false);
+  async function openSplit(t: { id?: number; amount?: number | string; currency?: number }) {
+    setSplitAmount("");
+    setSplitCat("");
+    setSplitTx({ id: t.id!, total: Number(t.amount), currency: t.currency ?? 1 });
+    if (!splitCats.length) setSplitCats(await api<typeof splitCats>("/api/categories").catch(() => []));
+  }
+  async function doSplit() {
+    if (!splitTx) return;
+    setSplitBusy(true);
+    try {
+      await api(`/api/transactions/${splitTx.id}/split`, {
+        method: "POST",
+        body: { amount: Number(splitAmount), categoryId: Number(splitCat) },
+      });
+      setSplitTx(null);
+      onChanged();
+    } catch (e) {
+      uiAlert(e instanceof Error ? e.message : "שגיאה");
+    } finally {
+      setSplitBusy(false);
+    }
+  }
   const [impRef, setImpRef] = useState("");
   async function impByRef() {
     if (!impRef.trim()) return;
@@ -418,6 +446,50 @@ export function ObligationDetailModal({
             <div className="mt-3 text-left">
               <button className="btn-secondary" onClick={() => setCheck(null)}>
                 סגור
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {splitTx && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onClick={() => setSplitTx(null)}>
+          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <h3 className="mb-1 text-base font-bold">חלק עסקה לשתי קטגוריות</h3>
+            <p className="mb-3 text-sm text-gray-500">
+              העסקה ({formatCurrency(splitTx.total, splitTx.currency)}) נשארת בקטגוריה הנוכחית בסכום שיישאר, והסכום שתזין עובר לקטגוריה השנייה.
+            </p>
+            <label className="label">סכום שעובר לקטגוריה השנייה</label>
+            <input
+              className="input mb-1"
+              inputMode="decimal"
+              dir="ltr"
+              value={splitAmount}
+              onChange={(e) => setSplitAmount(e.target.value.replace(/[^\d.]/g, ""))}
+            />
+            {Number(splitAmount) > 0 && Number(splitAmount) < splitTx.total && (
+              <p className="mb-2 text-xs text-gray-500">
+                יישאר בקטגוריה הנוכחית: {formatCurrency(Math.round((splitTx.total - Number(splitAmount)) * 100) / 100, splitTx.currency)}
+              </p>
+            )}
+            <label className="label mt-2">הקטגוריה השנייה</label>
+            <select className="input" value={splitCat} onChange={(e) => setSplitCat(e.target.value)}>
+              <option value="">— בחר קטגוריה —</option>
+              {splitCats.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.mainCategory} › {c.category}
+                </option>
+              ))}
+            </select>
+            <div className="mt-4 flex gap-2">
+              <button
+                className="btn-primary"
+                disabled={splitBusy || !(Number(splitAmount) > 0 && Number(splitAmount) < splitTx.total) || !splitCat}
+                onClick={doSplit}
+              >
+                {splitBusy ? "מחלק…" : "חלק"}
+              </button>
+              <button className="btn-secondary" onClick={() => setSplitTx(null)}>
+                ביטול
               </button>
             </div>
           </div>
@@ -1055,6 +1127,11 @@ export function ObligationDetailModal({
                                 שנה שיוך
                               </button>
                             )}
+                            {!(t.comment ?? "").startsWith("חלק מעסקת קשר") && (
+                              <button className="ml-3 text-sm text-brand-600 hover:underline" onClick={() => openSplit(t)}>
+                                ✂ חלק
+                              </button>
+                            )}
                             <ConfirmButton
                               className="text-sm text-red-600 hover:underline"
                               message="לבטל את החיוב בקשר ולמחוק את העסקה?"
@@ -1076,6 +1153,11 @@ export function ObligationDetailModal({
                             >
                               עריכה
                             </button>
+                            {!(t.comment ?? "").startsWith("חלק מעסקת קשר") && (
+                              <button className="mr-3 text-sm text-brand-600 hover:underline" onClick={() => openSplit(t)}>
+                                ✂ חלק
+                              </button>
+                            )}
                             <ConfirmButton
                               className="mr-3 text-sm text-red-600 hover:underline"
                               message="למחוק את העסקה?"
