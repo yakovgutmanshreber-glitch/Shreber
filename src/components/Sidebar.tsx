@@ -175,7 +175,7 @@ const NAV: { href: string; label: string; icon: IconName }[] = [
   { href: "/income", label: "הכנסות", icon: "income" },
   { href: "/expenses", label: "הוצאות", icon: "expenses" },
   { href: "/categories", label: "קטגוריות", icon: "categories" },
-  { href: "/special-donations", label: "תרומות מיוחדות", icon: "donations" },
+  { href: "/special-donations", label: "תרומות לפי קטגוריה", icon: "donations" },
   { href: "/reports", label: "דוחות", icon: "reports" },
   { href: "/tasks", label: "משימות", icon: "tasks" },
   { href: "/email-templates", label: "תבניות מייל", icon: "mail" },

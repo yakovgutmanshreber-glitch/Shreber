@@ -812,7 +812,7 @@ export default function ContactProfile({ params }: { params: Promise<{ id: strin
                     >
                       <span className="flex items-center gap-2 font-bold text-white">
                         <span className="text-white/60">{collapsed ? "▸" : "▾"}</span>
-                        תרומות מיוחדות - {cat}
+                        תרומות לפי קטגוריה - {cat}
                         <span className="text-xs font-normal text-white/60">({rows.length})</span>
                       </span>
                     </button>
@@ -857,7 +857,7 @@ export default function ContactProfile({ params }: { params: Promise<{ id: strin
                                   </button>
                                   <ConfirmButton
                                     className="text-sm text-red-600 hover:underline"
-                                    message="למחוק תרומה זו? היא תימחק גם מלשונית תרומות מיוחדות."
+                                    message="למחוק תרומה זו? היא תימחק גם מלשונית תרומות לפי קטגוריה."
                                     onConfirm={async () => {
                                       try {
                                         await api(`/api/special-donations/${d.id}`, { method: "DELETE" });

@@ -69,20 +69,26 @@ export const GET = handler(async () => {
   const oblIds = [...new Set(records.map((r) => r.obligationId).filter((x): x is number => x != null))];
   const paidTx = oblIds.length
     ? await prisma.transaction.findMany({
-        where: { obligationId: { in: oblIds }, statusCode: { in: [...TX_SUCCESS] }, transactionType: "debit" },
-        select: { obligationId: true, amount: true, chargeOptionType: true, transactionDate: true },
-        orderBy: { transactionDate: "desc" },
+        where: {
+          obligationId: { in: oblIds },
+          transactionType: "debit",
+          // a charge that cleared — or a cash/check receipt (those carry no acquirer status code)
+          OR: [{ statusCode: { in: [...TX_SUCCESS] } }, { statusCode: null, chargeOptionType: { in: ["cash", "check", "bank"] } }],
+        },
+        select: { obligationId: true, amount: true, chargeOptionType: true },
+        orderBy: { transactionDate: "asc" },
       })
     : [];
-  const autoByObl = new Map<number, { paid: number; method: string | null }>();
+  const autoByObl = new Map<number, { paid: number; methods: string[] }>();
   for (const t of paidTx) {
-    const cur = autoByObl.get(t.obligationId!) ?? { paid: 0, method: t.chargeOptionType };
+    const cur = autoByObl.get(t.obligationId!) ?? { paid: 0, methods: [] };
     cur.paid += Number(t.amount);
+    if (!cur.methods.includes(t.chargeOptionType)) cur.methods.push(t.chargeOptionType);
     autoByObl.set(t.obligationId!, cur);
   }
   const withAuto = records.map((r) => {
     const a = r.obligationId != null ? autoByObl.get(r.obligationId) : undefined;
-    return a ? { ...r, autoPaid: a.paid, autoMethod: a.method } : r;
+    return a ? { ...r, autoPaid: a.paid, autoMethod: a.methods.join(",") } : r;
   });
 
   return serialize({ records: withAuto, gilyonot, latestGilyonId: gilyonot[0]?.id ?? null, contactSummaries: summaries });

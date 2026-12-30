@@ -10,7 +10,7 @@ export const withHideMark = (note: string, hide: boolean) => (hide ? HIDE_MARK +
 // "שולם" per donation row — amount paid + how (credit/cash/check/bank). Same no-schema trick: an
 // invisible block (Unicode tag characters) right after the hide mark, stripped wherever the note is shown.
 export const PAID_START = "\u2063\u200C\u2063";
-export const PAID_METHODS: Record<string, string> = { credit: "אשראי", cash: "מזומן", check: "צ'ק", bank: "העברה" };
+export const PAID_METHODS: Record<string, string> = { credit: "אשראי", cash: "מזומן", check: "צ'ק", bank: "העברה", bit: "ביט" };
 const enc = (t: string) => [...t].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join("");
 const dec = (t: string) => [...t].map((c) => String.fromCharCode((c.codePointAt(0) ?? 0xe0000) - 0xe0000)).join("");
 const PAID_RE = /\u2063\u200C\u2063([\u{e0020}-\u{e007e}]+)\u2063/u;

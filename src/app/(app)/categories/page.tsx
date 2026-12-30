@@ -22,7 +22,7 @@ const SCOPE_OPTIONS: { value: string; label: string }[] = [
   { value: "income", label: "הכנסות" },
   { value: "expense", label: "הוצאות" },
   { value: "contact", label: "דף איש קשר" },
-  { value: "donations", label: "תרומות מיוחדות" },
+  { value: "donations", label: "תרומות לפי קטגוריה" },
 ];
 const ALL_SCOPES = SCOPE_OPTIONS.map((s) => s.value);
 const scopeLabel = (v: string) => SCOPE_OPTIONS.find((s) => s.value === v)?.label ?? v;
@@ -67,7 +67,7 @@ export default function CategoriesPage() {
         body: { ids, preview: true },
       });
       const warn = pv.inUse.length
-        ? `\n\nשים לב: ${pv.inUse.length} מהן בשימוש. התחייבויות ועסקאות יישארו בלי קטגוריה, אבל שורות של תרומות מיוחדות בקטגוריות האלה יימחקו:\n` +
+        ? `\n\nשים לב: ${pv.inUse.length} מהן בשימוש. התחייבויות ועסקאות יישארו בלי קטגוריה, אבל שורות של תרומות לפי קטגוריה בקטגוריות האלה יימחקו:\n` +
           pv.inUse.slice(0, 15).map((x) => `${x.name} (${x.refs})`).join("\n") +
           (pv.inUse.length > 15 ? "\nועוד…" : "")
         : "";

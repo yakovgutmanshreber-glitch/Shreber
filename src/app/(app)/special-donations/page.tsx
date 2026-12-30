@@ -348,7 +348,7 @@ export default function SpecialDonationsPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold">תרומות מיוחדות</h1>
+          <h1 className="text-2xl font-bold">תרומות לפי קטגוריה</h1>
         </div>
         <div className="flex items-center gap-2">
           {groups.length > 0 && (
@@ -414,7 +414,7 @@ export default function SpecialDonationsPage() {
       {loading ? (
         <div className="card p-8 text-center text-gray-400">טוען…</div>
       ) : groups.length === 0 ? (
-        <EmptyState message="אין עדיין תרומות מיוחדות. הוסף רשומה ראשונה." />
+        <EmptyState message="אין עדיין תרומות בקטגוריות. הוסף רשומה ראשונה." />
       ) : (
         <div className="space-y-4">
           <div className="flex gap-3 text-xs">
@@ -529,17 +529,18 @@ export default function SpecialDonationsPage() {
                         <td className="td whitespace-nowrap">
                           {(() => {
                             const manual = parsePaid(r.note);
-                            // Typed by hand wins; otherwise take what the linked obligation actually collected.
+                            // A linked obligation is the source of truth (always current, all methods);
+                            // the typed value is only for rows with no obligation behind them.
                             const p =
-                              manual && (manual.paid > 0 || manual.method)
-                                ? manual
-                                : r.autoPaid && r.autoPaid > 0
-                                  ? { paid: r.autoPaid, method: r.autoMethod ?? "" }
+                              r.autoPaid && r.autoPaid > 0
+                                ? { paid: r.autoPaid, method: r.autoMethod ?? "" }
+                                : manual && (manual.paid > 0 || manual.method)
+                                  ? manual
                                   : null;
                             return p && (p.paid > 0 || p.method) ? (
                               <span className={p.paid >= Number(r.amount) && p.paid > 0 ? "text-green-700" : "text-amber-700"}>
                                 {formatCurrency(p.paid, r.currency)}
-                                {p.method ? ` · ${PAID_METHODS[p.method] ?? p.method}` : ""}
+                                {p.method ? ` · ${p.method.split(",").map((m) => PAID_METHODS[m] ?? m).join(" + ")}` : ""}
                               </span>
                             ) : (
                               <span className="text-gray-300">—</span>
