@@ -47,6 +47,9 @@ export function ChargeForm({
   // No contact and no obligation = a standalone income/expense: pick its category (same list as a manual entry).
   const [cats, setCats] = useState<{ id: number; mainCategory: string; category: string; scopes?: string[] }[]>([]);
   const [categoryId, setCategoryId] = useState("");
+  const [mainCat, setMainCat] = useState("");
+  const inScope = (c: { scopes?: string[] }) => !fixedKind || (c.scopes?.includes(fixedKind) ?? true);
+  const subsOfMain = mainCat ? cats.filter((c) => c.mainCategory === mainCat && inScope(c)) : [];
   const standalone = !fixedContactId;
   useEffect(() => {
     if (standalone) api<typeof cats>("/api/categories").then(setCats).catch(() => {});
@@ -108,6 +111,48 @@ export function ChargeForm({
       <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">
         ⚠️ במצב חי (Live) פעולה זו מבצעת <b>חיוב אמיתי</b> בכרטיס/טוקן. במצב הדמיה נרשמת עסקה לדוגמה בלבד.
       </p>
+
+      {standalone && (
+        <div className="space-y-3">
+          <div>
+            <label className="label">קטגוריה ראשית</label>
+            <select
+              className="input"
+              value={mainCat}
+              onChange={(e) => {
+                const m = e.target.value;
+                setMainCat(m);
+                const subs = cats.filter((c) => c.mainCategory === m && inScope(c));
+                setCategoryId(subs.length === 1 ? String(subs[0].id) : "");
+              }}
+            >
+              <option value="">— בחר —</option>
+              {[...new Set(cats.filter(inScope).map((c) => c.mainCategory))]
+                .sort((a, b) => a.localeCompare(b, "he", { numeric: true }))
+                .map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+            </select>
+          </div>
+          {subsOfMain.length > 1 && (
+            <div>
+              <label className="label">קטגוריה</label>
+              <select className="input" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+                <option value="">— בחר —</option>
+                {[...subsOfMain]
+                  .sort((a, b) => b.category.localeCompare(a.category, "he", { numeric: true }))
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.category}
+                    </option>
+                  ))}
+              </select>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="flex gap-2">
         <button
@@ -201,22 +246,6 @@ export function ChargeForm({
       <ReceiptNameFields value={receipt} onChange={setReceipt} />
 
       <div>
-        {standalone && (
-          <div className="mb-3">
-            <label className="label">קטגוריה</label>
-            <select className="input" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-              <option value="">— ללא קטגוריה —</option>
-              {cats
-                .filter((c) => !fixedKind || (c.scopes?.includes(fixedKind) ?? true))
-                .sort((a, b) => `${a.mainCategory} ${a.category}`.localeCompare(`${b.mainCategory} ${b.category}`, "he", { numeric: true }))
-                .map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.mainCategory === c.category ? c.category : `${c.mainCategory} › ${c.category}`}
-                  </option>
-                ))}
-            </select>
-          </div>
-        )}
         <label className="label">הערה</label>
         <textarea className="input" rows={2} value={form.comment} onChange={(e) => set("comment", e.target.value)} />
       </div>
