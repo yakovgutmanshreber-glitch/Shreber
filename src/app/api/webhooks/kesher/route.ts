@@ -264,7 +264,7 @@ async function contactIdByPhone(...vals: unknown[]): Promise<number | null> {
  * donor, amount) in WebhookLog (entityType "pending-card"). Kesher's webhook carries only the CALLER's phone
  * (Customer.Phone), so a payment from the same phone within 15 minutes belongs to the donor chosen on the line.
  */
-async function pendingCardFor(...vals: unknown[]): Promise<{ logId: number; contactId: number | null; income: boolean; amount: number } | null> {
+async function pendingCardFor(...vals: unknown[]): Promise<{ logId: number; contactId: number | null; income: boolean; amount: number; categoryId: number | null } | null> {
   const wanted = vals.map((v) => normPhone(v)).filter((n) => n.length >= 7).map((n) => n.slice(-7));
   if (wanted.length === 0) return null;
   const rows = await prisma.webhookLog.findMany({
@@ -274,10 +274,10 @@ async function pendingCardFor(...vals: unknown[]): Promise<{ logId: number; cont
   });
   for (const r of rows) {
     try {
-      const p = JSON.parse(r.payload) as { callerPhone?: string; contactId?: number | null; income?: boolean; amount?: number };
+      const p = JSON.parse(r.payload) as { callerPhone?: string; contactId?: number | null; income?: boolean; amount?: number; categoryId?: number | null };
       const caller = normPhone(p.callerPhone).slice(-7);
       if (caller && wanted.includes(caller) && (p.contactId || p.income))
-        return { logId: r.id, contactId: p.contactId ?? null, income: !!p.income, amount: Number(p.amount ?? 0) };
+        return { logId: r.id, contactId: p.contactId ?? null, income: !!p.income, amount: Number(p.amount ?? 0), categoryId: p.categoryId ?? null };
     } catch {
       /* ignore a malformed record */
     }
@@ -292,7 +292,7 @@ function isIncomeMarked(body: Record<string, unknown>): boolean {
 async function incomePendingFor(body: Record<string, unknown>) {
   const pc = await pendingCardFor(pick(body, "Phone", "phone"), pick(body, "Phone2", "phone2"));
   if (pc) return pc;
-  return isIncomeMarked(body) ? { logId: 0, contactId: null, income: true, amount: 0 } : null;
+  return isIncomeMarked(body) ? { logId: 0, contactId: null, income: true, amount: 0, categoryId: null } : null;
 }
 
 /** Card-change flow: when a replacement hok activates, cancel the old one in Kesher. */
@@ -374,6 +374,7 @@ async function upsertObligation(body: Record<string, unknown>): Promise<"process
       data: {
         kind: "income",
         contactId,
+        ...(isIncome && pend?.categoryId ? { categoryId: pend.categoryId } : {}),
         kesherObligationReference: ref,
         chargeType: "recurring",
         recurringAmount: toAmount(pick(body, "Sum", "sum")) ?? 0,
@@ -571,6 +572,7 @@ async function upsertTransaction(body: Record<string, unknown>): Promise<"proces
         data: {
           kind: "income",
           contactId: null,
+          ...(pendingCard?.categoryId ? { categoryId: pendingCard.categoryId } : {}),
           chargeType: "onetime",
           recurringAmount: created.amount,
           currency: created.currency,

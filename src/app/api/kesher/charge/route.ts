@@ -19,6 +19,7 @@ const schema = z.object({
   obligationId: z.coerce.number().int().positive().optional().nullable(),
   contactId: z.coerce.number().int().positive().optional().nullable(),
   kind: z.enum(["income", "expense"]).default("income"),
+  categoryId: z.coerce.number().int().positive().optional().nullable(),
   ...receiptNameFields, // קבלה על שם אחר
 });
 
@@ -116,6 +117,7 @@ export const POST = handler(async (req) => {
       data: {
         kind,
         contactId: null,
+        categoryId: input.categoryId ?? null,
         chargeType: "onetime",
         recurringAmount: input.amount,
         currency: input.currency,

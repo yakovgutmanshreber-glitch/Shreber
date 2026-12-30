@@ -216,12 +216,14 @@ async function handleIncome(q: URLSearchParams, forceAnonymous = false) {
       return ask("לשקלים הקש 1, לדולר הקש 2, לאירו הקש 3, ללירות שטרלינג הקש 4, לדולר קנדי הקש 5, לפרנק שוויצרי הקש 6", "currency", 1, 1, "No");
     }
     if (anonymous) {
+      const vc = await voiceCategory(q, "income");
+      if ("res" in vc) return vc.res;
       try {
         await prisma.webhookLog.create({
           data: {
             entityType: "pending-card",
             status: "pending",
-            payload: JSON.stringify({ callerPhone: q.get("ApiPhone") ?? "", contactId: null, income: true, amount, currency: cur.code }),
+            payload: JSON.stringify({ callerPhone: q.get("ApiPhone") ?? "", contactId: null, income: true, amount, currency: cur.code, categoryId: vc.categoryId ?? null }),
           },
         });
       } catch {

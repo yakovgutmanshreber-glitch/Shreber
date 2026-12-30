@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { CURRENCY } from "@/lib/constants";
 import { ReceiptNameFields, EMPTY_RECEIPT, receiptBody, type ReceiptNameValue } from "@/components/ReceiptNameFields";
@@ -44,6 +44,13 @@ export function ChargeForm({
   const [result, setResult] = useState<{ mock: boolean; id: number } | null>(null);
   const [saving, setSaving] = useState(false);
   const [receipt, setReceipt] = useState<ReceiptNameValue>(EMPTY_RECEIPT);
+  // No contact and no obligation = a standalone income/expense: pick its category (same list as a manual entry).
+  const [cats, setCats] = useState<{ id: number; mainCategory: string; category: string; scopes?: string[] }[]>([]);
+  const [categoryId, setCategoryId] = useState("");
+  const standalone = !fixedContactId;
+  useEffect(() => {
+    if (standalone) api<typeof cats>("/api/categories").then(setCats).catch(() => {});
+  }, [standalone]);
 
   function set(k: string, v: unknown) {
     setForm((f) => ({ ...f, [k]: v }));
@@ -62,6 +69,7 @@ export function ChargeForm({
         comment: form.comment || undefined,
         obligationId: form.obligationId ? Number(form.obligationId) : null,
         contactId: fixedContactId ?? null,
+        categoryId: standalone && categoryId ? Number(categoryId) : undefined,
         kind: fixedKind ?? form.kind,
         ...receiptBody(receipt),
         ...(method === "token"
@@ -193,6 +201,22 @@ export function ChargeForm({
       <ReceiptNameFields value={receipt} onChange={setReceipt} />
 
       <div>
+        {standalone && (
+          <div className="mb-3">
+            <label className="label">קטגוריה</label>
+            <select className="input" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+              <option value="">— ללא קטגוריה —</option>
+              {cats
+                .filter((c) => !fixedKind || (c.scopes?.includes(fixedKind) ?? true))
+                .sort((a, b) => `${a.mainCategory} ${a.category}`.localeCompare(`${b.mainCategory} ${b.category}`, "he", { numeric: true }))
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.mainCategory === c.category ? c.category : `${c.mainCategory} › ${c.category}`}
+                  </option>
+                ))}
+            </select>
+          </div>
+        )}
         <label className="label">הערה</label>
         <textarea className="input" rows={2} value={form.comment} onChange={(e) => set("comment", e.target.value)} />
       </div>
