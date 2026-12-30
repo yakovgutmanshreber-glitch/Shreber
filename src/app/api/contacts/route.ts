@@ -17,11 +17,15 @@ export const GET = handler(async (req) => {
         ],
       }
     : {};
-  const contacts = await prisma.contact.findMany({
-    where,
-    orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
-    include: { _count: { select: { obligations: true, transactions: true } } },
-  });
+  // Counts via two light GROUP BY queries (the per-row _count include was slow with a big contacts list).
+  const [rows, oblCounts, txCounts] = await Promise.all([
+    prisma.contact.findMany({ where, orderBy: [{ lastName: "asc" }, { firstName: "asc" }] }),
+    prisma.obligation.groupBy({ by: ["contactId"], where: { contactId: { not: null } }, _count: { _all: true } }),
+    prisma.transaction.groupBy({ by: ["contactId"], where: { contactId: { not: null } }, _count: { _all: true } }),
+  ]);
+  const ob = new Map(oblCounts.map((r) => [r.contactId, r._count._all]));
+  const tx = new Map(txCounts.map((r) => [r.contactId, r._count._all]));
+  const contacts = rows.map((c) => ({ ...c, _count: { obligations: ob.get(c.id) ?? 0, transactions: tx.get(c.id) ?? 0 } }));
   return serialize(contacts);
 });
 
