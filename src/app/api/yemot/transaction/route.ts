@@ -80,6 +80,10 @@ function allowedCaller(phone: string | null): boolean {
 // the site through Kesher's webhook. Yemot does not carry the typed values over, so the donor
 // types the phone and the amount again there.
 // (The older e-mailed secure-link flow is kept below as sendCardLinkByMail, disabled.)
+// Frozen by the owner's decision (receipts would carry the caller's phone, not the donor's): adding a NEW card
+// over the phone is switched off. To bring it back, set this to true — nothing else changes.
+const NEW_CARD_BY_PHONE = false;
+
 async function sendCardLink(contact: { id: number }, q: URLSearchParams, amount: number, currency: number, categoryId?: number) {
   void sendCardLinkByMail;
   // Remember who the card is for: Kesher's message carries only the caller's phone, so the webhook uses
@@ -509,23 +513,25 @@ export async function GET(req: Request) {
     // fresh name (method1, method2…) so an old answer can never be mistaken for the new one.
     const card = contact.creditCards.find((c) => c.token && !looksLikeCardNumber(c.token));
     const methodMenu = card
-      ? "למזומן הקש 1, לשיק הקש 2, להעברה בנקאית הקש 3, לכרטיס אשראי שמור הקש 4, לכרטיס אשראי חדש הקש 5"
-      : "למזומן הקש 1, לשיק הקש 2, להעברה בנקאית הקש 3, לכרטיס אשראי הקש 4, לכרטיס אשראי חדש הקש 5";
+      ? "למזומן הקש 1, לשיק הקש 2, להעברה בנקאית הקש 3, לכרטיס אשראי שמור הקש 4" + (NEW_CARD_BY_PHONE ? ", לכרטיס אשראי חדש הקש 5" : "")
+      : "למזומן הקש 1, לשיק הקש 2, להעברה בנקאית הקש 3, לכרטיס אשראי הקש 4" + (NEW_CARD_BY_PHONE ? ", לכרטיס אשראי חדש הקש 5" : "");
     let m: (typeof METHODS)[string] | undefined;
     for (let i = 0; i < 10 && !m; i++) {
       const key = i === 0 ? "method" : `method${i}`;
       const v = q.get(key) ?? "";
-      if (!(v in METHODS) && v !== "5") return ask(methodMenu, key, 1, 1, "No");
-      if (v === "5") {
+      if (!(v in METHODS) && !(v === "5" && NEW_CARD_BY_PHONE)) return ask(methodMenu, key, 1, 1, "No");
+      if (v === "5" && NEW_CARD_BY_PHONE) {
         const vc = await voiceCategory(q);
         if ("res" in vc) return vc.res;
         return await sendCardLink(contact, q, 0, 1, vc.categoryId);
       }
       if (v === "4" && !card) {
         const nc = q.get(`nc${i}`) ?? "";
-        if (!["0", "1", "2"].includes(nc)) {
+        if (!["0", ...(NEW_CARD_BY_PHONE ? ["1"] : []), "2"].includes(nc)) {
           return ask(
-            "לתורם אין כרטיס אשראי שמור. להוספת כרטיס הקש 1, לחזרה לתפריט הקודם הקש 2, לתפריט הראשי הקש 0",
+            NEW_CARD_BY_PHONE
+              ? "לתורם אין כרטיס אשראי שמור. להוספת כרטיס הקש 1, לחזרה לתפריט הקודם הקש 2, לתפריט הראשי הקש 0"
+              : "לתורם אין כרטיס אשראי שמור. לחזרה לתפריט הקודם הקש 2, לתפריט הראשי הקש 0",
             `nc${i}`,
             1,
             1,
