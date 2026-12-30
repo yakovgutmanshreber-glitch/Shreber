@@ -27,5 +27,8 @@ export async function api<T = unknown>(
     throw new Error(data?.error ?? "שגיאה בבקשה");
   }
   if (!options.method || options.method === "GET") getCache.set(path, data);
+  // Any change (POST/PATCH/DELETE) may alter what other pages show: drop every remembered list,
+  // so a page opened next never starts from stale data (it simply loads fresh).
+  else getCache.clear();
   return data as T;
 }
