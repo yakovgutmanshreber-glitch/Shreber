@@ -37,6 +37,49 @@ export function ObligationDetailModal({
   const [txEditing, setTxEditing] = useState<"new" | TransactionData | null>(null);
   // Charge-balance panel state.
   const [chargeOpen, setChargeOpen] = useState(startWithCharge);
+
+  // Import existing Kesher transactions into this obligation.
+  type KCand = { numTransaction: string; date: string | null; amount: number; currency: number; statusText: string | null; passed: boolean; name: string | null; phone: string | null; known: boolean };
+  const [impOpen, setImpOpen] = useState(false);
+  const [impFrom, setImpFrom] = useState(() => new Date(Date.now() - 365 * 86400000).toISOString().slice(0, 10));
+  const [impTo, setImpTo] = useState(() => new Date().toISOString().slice(0, 10));
+  const [impItems, setImpItems] = useState<KCand[] | null>(null);
+  const [impSel, setImpSel] = useState<Set<string>>(new Set());
+  const [impBusy, setImpBusy] = useState(false);
+  async function impSearch() {
+    setImpBusy(true);
+    setImpItems(null);
+    setImpSel(new Set());
+    try {
+      const r = await api<{ ok: boolean; message?: string; items: KCand[] }>(
+        `/api/obligations/${obligation.id}/kesher-transactions?from=${impFrom}&to=${impTo}`,
+      );
+      if (!r.ok) uiAlert(r.message ?? "שגיאה בשליפה מקשר");
+      else setImpItems(r.items);
+    } catch (e) {
+      uiAlert(e instanceof Error ? e.message : "שגיאה");
+    } finally {
+      setImpBusy(false);
+    }
+  }
+  async function impAttach() {
+    if (!impSel.size) return;
+    setImpBusy(true);
+    try {
+      const r = await api<{ attached: number }>(`/api/obligations/${obligation.id}/kesher-transactions`, {
+        method: "POST",
+        body: { from: impFrom, to: impTo, numTransactions: [...impSel] },
+      });
+      uiAlert(`יובאו ${r.attached} עסקאות`);
+      setImpOpen(false);
+      setImpItems(null);
+      onChanged();
+    } catch (e) {
+      uiAlert(e instanceof Error ? e.message : "שגיאה");
+    } finally {
+      setImpBusy(false);
+    }
+  }
   const [chargeCardId, setChargeCardId] = useState<number | "">(
     contactCards.find((c) => c.isDefault)?.id ?? contactCards[0]?.id ?? "",
   );
@@ -751,8 +794,68 @@ export function ObligationDetailModal({
               <button className="btn-secondary !py-1.5 text-xs" onClick={() => setTxEditing("new")}>
                 + עסקה
               </button>
+              <button className="btn-secondary !py-1.5 text-xs" onClick={() => setImpOpen((v) => !v)}>
+                🔗 ייבוא עסקה מקשר
+              </button>
             </div>
           </div>
+
+          {impOpen && (
+            <div className="mb-3 rounded-xl border border-brand-100 bg-brand-50/40 p-3">
+              <div className="mb-2 flex flex-wrap items-end gap-2">
+                <div>
+                  <label className="label">מתאריך</label>
+                  <input type="date" className="input !w-auto" value={impFrom} onChange={(e) => setImpFrom(e.target.value)} />
+                </div>
+                <div>
+                  <label className="label">עד תאריך</label>
+                  <input type="date" className="input !w-auto" value={impTo} onChange={(e) => setImpTo(e.target.value)} />
+                </div>
+                <button className="btn-primary !py-1.5 text-sm" disabled={impBusy} onClick={impSearch}>
+                  {impBusy && !impItems ? "מחפש…" : "חפש בקשר"}
+                </button>
+              </div>
+              <p className="mb-2 text-xs text-gray-500">
+                מוצגות עסקאות מקשר של איש הקשר (לפי טלפון או מזהה לקוח) שעוד לא שייכות להתחייבות כלשהי.
+              </p>
+              {impItems && impItems.length === 0 && <p className="text-sm text-gray-400">לא נמצאו עסקאות מתאימות בטווח.</p>}
+              {impItems && impItems.length > 0 && (
+                <>
+                  <div className="max-h-64 overflow-y-auto rounded-lg border border-gray-100 bg-white">
+                    {impItems.map((t) => (
+                      <label key={t.numTransaction} className="flex cursor-pointer items-center gap-3 border-b border-gray-50 px-3 py-2 text-sm last:border-0 hover:bg-gray-50">
+                        <input
+                          type="checkbox"
+                          checked={impSel.has(t.numTransaction)}
+                          onChange={() =>
+                            setImpSel((p) => {
+                              const n = new Set(p);
+                              if (n.has(t.numTransaction)) n.delete(t.numTransaction);
+                              else n.add(t.numTransaction);
+                              return n;
+                            })
+                          }
+                        />
+                        <span className="num w-24 shrink-0 text-gray-500">{t.date ? formatDate(t.date) : "—"}</span>
+                        <span className="num w-24 shrink-0 font-semibold">{formatCurrency(t.amount, t.currency)}</span>
+                        <span className="min-w-0 flex-1 truncate text-gray-600">{t.name ?? t.phone ?? ""}</span>
+                        <span className={t.passed ? "text-emerald-600" : "text-rose-600"}>{t.statusText ?? (t.passed ? "עבר" : "לא עבר")}</span>
+                        {t.known && <span className="text-xs text-gray-400">קיימת באתר</span>}
+                      </label>
+                    ))}
+                  </div>
+                  <div className="mt-2 flex items-center gap-3">
+                    <button className="btn-primary !py-1.5 text-sm" disabled={!impSel.size || impBusy} onClick={impAttach}>
+                      {impBusy ? "מייבא…" : `ייבא ${impSel.size || ""} נבחרות`}
+                    </button>
+                    <button type="button" className="text-xs text-brand-600 hover:underline" onClick={() => setImpSel(new Set(impItems.map((t) => t.numTransaction)))}>
+                      בחר הכל
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
 
           {chargeOpen && (
             <div className="mb-3 rounded-xl border border-brand-100 bg-brand-50/40 p-3">

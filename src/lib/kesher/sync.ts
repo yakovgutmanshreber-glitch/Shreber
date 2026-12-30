@@ -1334,3 +1334,137 @@ export async function bulkAdoptByCategory(
 
   return result;
 }
+
+// ---------------------------------------------------------------------------
+// Attach existing Kesher transactions to ONE obligation (manual import from the
+// obligation's "+ עסקה" screen). Listing is read-only; attaching upserts the
+// transaction by its Kesher number and links it to the obligation.
+// ---------------------------------------------------------------------------
+
+export interface KesherTxCandidate {
+  numTransaction: string;
+  date: string | null;
+  amount: number;
+  currency: number;
+  statusText: string | null;
+  passed: boolean;
+  name: string | null;
+  phone: string | null;
+  known: boolean; // already stored here (and not linked to any obligation)
+}
+
+const tail7 = (v: unknown) => String(v ?? "").replace(/\D/g, "").slice(-7);
+
+async function fetchKesherRows(from: string, to: string): Promise<{ rows: Record<string, unknown>[]; error?: string }> {
+  const f = from.length === 10 ? `${from}T00:00:00` : from;
+  const t = to.length === 10 ? `${to}T23:59:59` : to;
+  const res = await kesher.getAllTransForCompany(f, t);
+  if (!res.ok) return { rows: [], error: res.message ?? "שגיאה בשליפת עסקאות מקשר" };
+  const rows = ((res.data as { TransactionResponseData?: Record<string, unknown>[] })?.TransactionResponseData) ?? [];
+  return { rows };
+}
+
+async function rowsForObligation(obligationId: number, from: string, to: string) {
+  const obl = await prisma.obligation.findUnique({
+    where: { id: obligationId },
+    include: { contact: true },
+  });
+  if (!obl) return { error: "התחייבות לא נמצאה" as string | undefined, obl: null, rows: [] as Record<string, unknown>[] };
+  const { rows, error } = await fetchKesherRows(from, to);
+  if (error) return { error, obl, rows: [] as Record<string, unknown>[] };
+  const c = obl.contact;
+  const phones = c ? [tail7(c.phone), tail7(c.phone2)].filter((p) => p.length >= 7) : [];
+  const mine = rows.filter((r) => {
+    if (obl.kesherObligationReference && s(r.ObligationReference) === obl.kesherObligationReference) return true;
+    if (!c) return true; // standalone: any transaction may belong here — the owner picks
+    if (c.kesherClientRef && s(r.ClientReference) === c.kesherClientRef) return true;
+    return phones.some((p) => p === tail7(r.Phone) || p === tail7(r.Phone2));
+  });
+  return { error: undefined as string | undefined, obl, rows: mine };
+}
+
+export async function listKesherTransactionsFor(
+  obligationId: number,
+  from: string,
+  to: string,
+): Promise<{ ok: boolean; message?: string; items: KesherTxCandidate[] }> {
+  const { error, rows } = await rowsForObligation(obligationId, from, to);
+  if (error) return { ok: false, message: error, items: [] };
+  const nums = rows.map((r) => s(r.NumTransaction) ?? s(r.Id)).filter((x): x is string => !!x);
+  const stored = await prisma.transaction.findMany({
+    where: { kesherNumTransaction: { in: nums } },
+    select: { kesherNumTransaction: true, obligationId: true },
+  });
+  const byNum = new Map(stored.map((t) => [t.kesherNumTransaction, t.obligationId]));
+  const items: KesherTxCandidate[] = [];
+  for (const r of rows) {
+    const num = s(r.NumTransaction) ?? s(r.Id);
+    if (!num) continue;
+    const linked = byNum.get(num);
+    if (linked === obligationId) continue; // already here
+    if (linked != null) continue; // belongs to another obligation
+    const code = r.StatusCode != null ? Number(r.StatusCode) : null;
+    items.push({
+      numTransaction: num,
+      date: r.TranDate ? String(r.TranDate) : null,
+      amount: Number(r.Total ?? 0) / 100,
+      currency: currencyToCode(r.Currency),
+      statusText: s(r.Status) ?? null,
+      passed: code != null && TX_SUCCESS.has(code),
+      name:
+        [s(r.FirstName), s(r.LastName)].filter(Boolean).join(" ").trim() || s(r.ReceiptName) || s(r.Name) || null,
+      phone: s(r.Phone) ?? s(r.Phone2) ?? null,
+      known: byNum.has(num),
+    });
+  }
+  items.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  return { ok: true, items: items.slice(0, 300) };
+}
+
+export async function attachKesherTransactions(
+  obligationId: number,
+  from: string,
+  to: string,
+  numTransactions: string[],
+): Promise<{ ok: boolean; message?: string; attached: number }> {
+  const { error, obl, rows } = await rowsForObligation(obligationId, from, to);
+  if (error || !obl) return { ok: false, message: error, attached: 0 };
+  const want = new Set(numTransactions);
+  let attached = 0;
+  for (const r of rows) {
+    const num = s(r.NumTransaction) ?? s(r.Id);
+    if (!num || !want.has(num)) continue;
+    const existing = await prisma.transaction.findUnique({ where: { kesherNumTransaction: num } });
+    if (existing && existing.obligationId != null && existing.obligationId !== obligationId) continue;
+    const doc = firstDoc(r.DocumentsDetails);
+    const data = {
+      obligationId,
+      contactId: obl.contactId,
+      source: "api" as const,
+      kesherNumTransaction: num,
+      kesherObligationReference: s(r.ObligationReference),
+      uniqNum: s(r.Uniq),
+      amount: Number(r.Total ?? 0) / 100,
+      currency: currencyToCode(r.Currency),
+      transactionDate: r.TranDate ? new Date(String(r.TranDate)) : new Date(),
+      transactionType: transactionTypeToEnum(r.TransactionType),
+      chargeOptionType: chargeOptionToEnum(r.ChargeOptionType),
+      statusCode: r.StatusCode != null ? Number(r.StatusCode) : null,
+      statusText: s(r.Status),
+      cardLast4: last4(r.NumCard),
+      cardExpiry: s(r.ExpireDate),
+      authNum: s(r.OKNum),
+      receiptDocNumber: doc.docNum ?? s(r.DocNumber),
+      receiptLink: doc.pdf,
+      payerName:
+        [s(r.FirstName), s(r.LastName)].filter(Boolean).join(" ").trim() || s(r.ReceiptName) || s(r.Name),
+      payerPhone: s(r.Phone) || s(r.Phone2),
+      projectName: s(r.ProjectName),
+      kind: obl.kind as "income" | "expense",
+    };
+    if (existing) await prisma.transaction.update({ where: { id: existing.id }, data });
+    else await prisma.transaction.create({ data });
+    attached++;
+  }
+  return { ok: true, attached };
+}
