@@ -505,7 +505,38 @@ export async function GET(req: Request) {
     if (!contact) return finish("אירעה שגיאה. נסה שוב");
     const donorName = [contact.firstName, contact.lastName].filter(Boolean).join(" ") || "התורם";
 
-    // 2) amount (whole units of the chosen currency)
+    // 2) method FIRST: a new card goes straight to the secure clearing (amount is typed once, there). After "back" from the no-card menu the question is asked again under a
+    // fresh name (method1, method2…) so an old answer can never be mistaken for the new one.
+    const card = contact.creditCards.find((c) => c.token && !looksLikeCardNumber(c.token));
+    const methodMenu = card
+      ? "למזומן הקש 1, לשיק הקש 2, להעברה בנקאית הקש 3, לכרטיס אשראי שמור הקש 4, לכרטיס אשראי חדש הקש 5"
+      : "למזומן הקש 1, לשיק הקש 2, להעברה בנקאית הקש 3, לכרטיס אשראי הקש 4, לכרטיס אשראי חדש הקש 5";
+    let m: (typeof METHODS)[string] | undefined;
+    for (let i = 0; i < 10 && !m; i++) {
+      const key = i === 0 ? "method" : `method${i}`;
+      const v = q.get(key) ?? "";
+      if (!(v in METHODS) && v !== "5") return ask(methodMenu, key, 1, 1, "No");
+      if (v === "5") return await sendCardLink(contact, q, 0, 1);
+      if (v === "4" && !card) {
+        const nc = q.get(`nc${i}`) ?? "";
+        if (!["0", "1", "2"].includes(nc)) {
+          return ask(
+            "לתורם אין כרטיס אשראי שמור. להוספת כרטיס הקש 1, לחזרה לתפריט הקודם הקש 2, לתפריט הראשי הקש 0",
+            `nc${i}`,
+            1,
+            1,
+            "No",
+          );
+        }
+        if (nc === "0") return reply("go_to_folder=/");
+        if (nc === "1") return await sendCardLink(contact, q, 0, 1);
+        continue; // 2 = back: ask the method again
+      }
+      m = METHODS[v];
+    }
+    if (!m) return finish("אירעה שגיאה. נסה שוב");
+
+    // 3) amount (whole units of the chosen currency)
     const amount = Number(q.get("amount"));
     if (!q.get("amount") || !Number.isInteger(amount) || amount <= 0 || amount > 99999) {
       return ask(`${justCreated ? "נוסף איש קשר" : "נמצא"} ${donorName}. הקש את הסכום, ובסיום סולמית`, "amount", 5);
@@ -521,37 +552,6 @@ export async function GET(req: Request) {
     const vc = await voiceCategory(q);
     if ("res" in vc) return vc.res;
     const categoryId = vc.categoryId;
-
-    // 3) method. After "back" from the no-card menu the question is asked again under a
-    // fresh name (method1, method2…) so an old answer can never be mistaken for the new one.
-    const card = contact.creditCards.find((c) => c.token && !looksLikeCardNumber(c.token));
-    const methodMenu = card
-      ? "למזומן הקש 1, לשיק הקש 2, להעברה בנקאית הקש 3, לכרטיס אשראי שמור הקש 4, לכרטיס אשראי חדש הקש 5"
-      : "למזומן הקש 1, לשיק הקש 2, להעברה בנקאית הקש 3, לכרטיס אשראי הקש 4, לכרטיס אשראי חדש הקש 5";
-    let m: (typeof METHODS)[string] | undefined;
-    for (let i = 0; i < 10 && !m; i++) {
-      const key = i === 0 ? "method" : `method${i}`;
-      const v = q.get(key) ?? "";
-      if (!(v in METHODS) && v !== "5") return ask(methodMenu, key, 1, 1, "No");
-      if (v === "5") return await sendCardLink(contact, q, amount, cur.code);
-      if (v === "4" && !card) {
-        const nc = q.get(`nc${i}`) ?? "";
-        if (!["0", "1", "2"].includes(nc)) {
-          return ask(
-            "לתורם אין כרטיס אשראי שמור. להוספת כרטיס הקש 1, לחזרה לתפריט הקודם הקש 2, לתפריט הראשי הקש 0",
-            `nc${i}`,
-            1,
-            1,
-            "No",
-          );
-        }
-        if (nc === "0") return reply("go_to_folder=/");
-        if (nc === "1") return await sendCardLink(contact, q, amount, cur.code);
-        continue; // 2 = back: ask the method again
-      }
-      m = METHODS[v];
-    }
-    if (!m) return finish("אירעה שגיאה. נסה שוב");
 
     // 3b) saved card: single charge, installments, or a standing order (הוראת קבע)
     let plan: "single" | "installments" | "hok" = "single";
