@@ -199,7 +199,9 @@ export function ObligationDetailModal({
   async function checkInKesher() {
     setCheckBusy(true);
     try {
-      setCheck(await api(`/api/obligations/${obligation.id}/kesher-check`));
+      const r = await api<NonNullable<typeof check> & { methodFixed?: unknown }>(`/api/obligations/${obligation.id}/kesher-check`);
+      setCheck(r);
+      if (r.methodFixed) onChanged(); // the payment method was corrected from Kesher
     } catch (e) {
       uiAlert(e instanceof Error ? e.message : "שגיאה");
     } finally {

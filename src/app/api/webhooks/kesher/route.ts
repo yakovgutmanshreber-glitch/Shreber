@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { kesher } from "@/lib/kesher/client";
+import { methodFromText, methodFromCode } from "@/lib/kesher/charge-method";
 import { allocateKesherPayment, SPLIT_PREFIX } from "@/lib/payment-allocation";
 import { currencyToCode } from "@/lib/kesher/sync";
 import { KESHER_OBLIGATION_STATUS_CODE } from "@/lib/constants";
@@ -677,12 +678,7 @@ function parseDate(v: unknown): Date {
 }
 
 function mapChargeOption(v?: string): "credit" | "bank" | "cash" | "check" | "bit" {
-  const s = v?.toLowerCase() ?? "";
-  if (s.includes("bank")) return "bank";
-  if (s.includes("cash")) return "cash";
-  if (s.includes("check")) return "check";
-  if (s.includes("bit")) return "bit";
-  return "credit";
+  return methodFromText(v) ?? "credit";
 }
 
 // Kesher's real payload carries the payment method as a NUMERIC ChargeOption.Type
@@ -691,17 +687,12 @@ function mapChargeOption(v?: string): "credit" | "bank" | "cash" | "check" | "bi
 function mapChargeType(body: Record<string, unknown>): "credit" | "bank" | "cash" | "check" | "bit" {
   const co = asObject(body.ChargeOption);
   const t = co?.Type;
-  if (t != null && /^\d+$/.test(String(t).trim())) {
-    switch (Number(t)) {
-      case 1:
-        return "credit";
-      case 2:
-        return "bank";
-      case 3:
-        return "cash";
-      case 4:
-        return "check";
-    }
+  if (t != null) {
+    // numeric code first, then the text forms ("העברה בנקאית", "bank"…)
+    const byCode = /^\d+$/.test(String(t).trim()) ? methodFromCode(t) : null;
+    if (byCode) return byCode;
+    const byText = methodFromText(t) ?? methodFromText(co?.Name) ?? methodFromText(co?.Description);
+    if (byText) return byText;
   }
   return mapChargeOption(toStr(pick(body, "ChargeOptionType", "PaymentMethod")));
 }
