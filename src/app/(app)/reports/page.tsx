@@ -308,7 +308,7 @@ function UncategorizedReport() {
   );
 }
 
-type ReportKey = "debts" | "transactions" | "categories" | "unlinked" | "uncategorized";
+type ReportKey = "debts" | "obligations" | "transactions" | "categories" | "unlinked" | "uncategorized";
 
 const REPORTS: {
   key: ReportKey;
@@ -327,6 +327,18 @@ const REPORTS: {
         <rect x="2" y="5" width="20" height="14" rx="2" />
         <path d="M2 10h20" />
         <path d="M6 15h4" />
+      </svg>
+    ),
+  },
+  {
+    key: "obligations",
+    title: "התחייבויות",
+    subtitle: "כל ההתחייבויות לפי טווח תאריכים, קטגוריה וסטטוס — עם סיכום",
+    tint: "bg-sky-50 text-sky-600",
+    icon: (
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M6 3h9l4 4v14H6z" />
+        <path d="M9 12h7M9 16h7" />
       </svg>
     ),
   },
@@ -402,6 +414,8 @@ export default function ReportsPage() {
         <PageHeader title={current.title} subtitle={current.subtitle} />
         {active === "debts" ? (
           <DebtsReport />
+        ) : active === "obligations" ? (
+          <ObligationsReport />
         ) : active === "transactions" ? (
           <TransactionsReport />
         ) : active === "categories" ? (
@@ -440,6 +454,145 @@ export default function ReportsPage() {
           </button>
         ))}
       </div>
+    </div>
+  );
+}
+
+// --- Obligations report ----------------------------------------------------
+interface OblRow {
+  id: number;
+  kind: string;
+  startDate: string;
+  createdAt: string;
+  chargeType: string;
+  recurringAmount: number | string;
+  currency: number;
+  amountIls: number | string | null;
+  status: string;
+  payerName?: string | null;
+  contact?: { firstName: string; lastName: string | null } | null;
+  category?: { category: string } | null;
+}
+const CHARGE_TYPE_LABEL: Record<string, string> = { onetime: "חד פעמי", installments: "תשלומים", recurring: "הוראת קבע" };
+
+function ObligationsReport() {
+  const [from, setFrom] = usePersistedState("reports:obl:from", yearsAgoISO(3));
+  const [to, setTo] = usePersistedState("reports:obl:to", todayISO());
+  const [kind, setKind] = usePersistedState<"all" | "income" | "expense">("reports:obl:kind", "all");
+  const [catList, setCatList] = usePersistedState<string[]>("reports:obl:cats", []);
+  const cats = useMemo(() => new Set(catList), [catList]);
+  const [rows, setRows] = useState<OblRow[]>(() => peek<OblRow[]>("/api/obligations") ?? []);
+  const [catNames, setCatNames] = useState<string[]>([]);
+  const [loading, setLoading] = useState(() => !peek("/api/obligations"));
+
+  useEffect(() => {
+    api<OblRow[]>("/api/obligations")
+      .then(setRows)
+      .finally(() => setLoading(false));
+    api<{ category: string }[]>("/api/categories")
+      .then((l) => setCatNames(l.map((c) => c.category)))
+      .catch(() => {});
+  }, []);
+
+  const inRange = rows.filter((r) => {
+    const d = (r.startDate ?? r.createdAt).slice(0, 10);
+    return d >= from && d <= to && (kind === "all" || r.kind === kind);
+  });
+  const present = new Set(inRange.map((r) => r.category?.category).filter((c): c is string => !!c));
+  const allCats = [...new Set([...catNames, ...present])].sort((a, b) => a.localeCompare(b, "he"));
+  const filtered = cats.size ? inRange.filter((r) => r.category && cats.has(r.category.category)) : inRange;
+  const ils = (r: OblRow) => Number(r.amountIls ?? (r.currency === 1 ? r.recurringAmount : 0)) || 0;
+  const total = filtered.filter((r) => r.status !== "cancelled").reduce((a, r) => a + ils(r), 0);
+  const toggle = (c: string) => {
+    const n = new Set(cats);
+    if (n.has(c)) n.delete(c);
+    else n.add(c);
+    setCatList([...n]);
+  };
+  const chip = (on: boolean) =>
+    `rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors ${
+      on ? "border-brand-500 bg-brand-50 text-brand-700" : "border-slate-200 bg-white text-slate-500 hover:border-slate-300"
+    }`;
+
+  return (
+    <div className="space-y-4">
+      <div className="card flex flex-wrap items-end gap-4 p-4">
+        <div>
+          <label className="label">מתאריך</label>
+          <input type="date" className="input !w-auto" value={from} onChange={(e) => setFrom(e.target.value)} />
+        </div>
+        <div>
+          <label className="label">עד תאריך</label>
+          <input type="date" className="input !w-auto" value={to} onChange={(e) => setTo(e.target.value)} />
+        </div>
+        <div>
+          <label className="label">סוג</label>
+          <select className="input !w-auto" value={kind} onChange={(e) => setKind(e.target.value as "all" | "income" | "expense")}>
+            <option value="all">הכל</option>
+            <option value="income">הכנסות</option>
+            <option value="expense">הוצאות</option>
+          </select>
+        </div>
+        <div className="ms-auto text-sm text-slate-500">
+          {filtered.length} התחייבויות · סה״כ (בלי מבוטלות) <b className="num text-slate-800">{formatCurrency(total)}</b>
+        </div>
+      </div>
+      {allCats.length > 0 && (
+        <div>
+          <div className="mb-1.5 text-xs font-semibold text-slate-400">סינון לפי קטגוריה (אפשר לבחור כמה)</div>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => setCatList([])} className={chip(cats.size === 0)}>
+              הכל
+            </button>
+            {allCats.map((c) => (
+              <button key={c} type="button" onClick={() => toggle(c)} className={chip(cats.has(c))}>
+                {c}
+                {!present.has(c) && " (0)"}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {loading ? (
+        <div className="card p-6 text-sm text-slate-400">טוען…</div>
+      ) : filtered.length === 0 ? (
+        <EmptyState message="אין התחייבויות בטווח" />
+      ) : (
+        <div className="card overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr>
+                <th className="th">תאריך</th>
+                <th className="th">שם</th>
+                <th className="th">קטגוריה</th>
+                <th className="th">סוג</th>
+                <th className="th">סכום</th>
+                <th className="th">סטטוס</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((r) => {
+                const name = r.contact ? [r.contact.firstName, r.contact.lastName].filter(Boolean).join(" ") : (r.payerName ?? "ללא שם");
+                return (
+                  <tr key={r.id} className="tr">
+                    <td className="td num">{formatDate(r.startDate ?? r.createdAt)}</td>
+                    <td className="td">{name}</td>
+                    <td className="td text-slate-500">{r.category?.category ?? "—"}</td>
+                    <td className="td text-slate-500">
+                      {r.kind === "expense" ? "הוצאה · " : ""}
+                      {CHARGE_TYPE_LABEL[r.chargeType] ?? r.chargeType}
+                    </td>
+                    <td className="td num">{formatCurrency(Number(r.recurringAmount), r.currency)}</td>
+                    <td className="td">
+                      <ObligationStatusBadge status={r.status} />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
