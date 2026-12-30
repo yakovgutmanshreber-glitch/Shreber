@@ -1421,6 +1421,43 @@ export async function listKesherTransactionsFor(
   return { ok: true, items: items.slice(0, 300) };
 }
 
+type OblWithContact = NonNullable<Awaited<ReturnType<typeof prisma.obligation.findUnique>>>;
+
+async function attachRow(obl: OblWithContact, r: Record<string, unknown>): Promise<boolean> {
+  const num = s(r.NumTransaction) ?? s(r.Id);
+  if (!num) return false;
+  const existing = await prisma.transaction.findUnique({ where: { kesherNumTransaction: num } });
+  if (existing && existing.obligationId != null && existing.obligationId !== obl.id) return false;
+  const doc = firstDoc(r.DocumentsDetails);
+  const data = {
+    obligationId: obl.id,
+    contactId: obl.contactId,
+    source: "api" as const,
+    kesherNumTransaction: num,
+    kesherObligationReference: s(r.ObligationReference),
+    uniqNum: s(r.Uniq),
+    amount: Number(r.Total ?? 0) / 100,
+    currency: currencyToCode(r.Currency),
+    transactionDate: r.TranDate ? new Date(String(r.TranDate)) : new Date(),
+    transactionType: transactionTypeToEnum(r.TransactionType),
+    chargeOptionType: chargeOptionToEnum(r.ChargeOptionType),
+    statusCode: r.StatusCode != null ? Number(r.StatusCode) : null,
+    statusText: s(r.Status),
+    cardLast4: last4(r.NumCard),
+    cardExpiry: s(r.ExpireDate),
+    authNum: s(r.OKNum),
+    receiptDocNumber: doc.docNum ?? s(r.DocNumber),
+    receiptLink: doc.pdf,
+    payerName: [s(r.FirstName), s(r.LastName)].filter(Boolean).join(" ").trim() || s(r.ReceiptName) || s(r.Name),
+    payerPhone: s(r.Phone) || s(r.Phone2),
+    projectName: s(r.ProjectName),
+    kind: obl.kind as "income" | "expense",
+  };
+  if (existing) await prisma.transaction.update({ where: { id: existing.id }, data });
+  else await prisma.transaction.create({ data });
+  return true;
+}
+
 export async function attachKesherTransactions(
   obligationId: number,
   from: string,
@@ -1433,38 +1470,34 @@ export async function attachKesherTransactions(
   let attached = 0;
   for (const r of rows) {
     const num = s(r.NumTransaction) ?? s(r.Id);
-    if (!num || !want.has(num)) continue;
-    const existing = await prisma.transaction.findUnique({ where: { kesherNumTransaction: num } });
-    if (existing && existing.obligationId != null && existing.obligationId !== obligationId) continue;
-    const doc = firstDoc(r.DocumentsDetails);
-    const data = {
-      obligationId,
-      contactId: obl.contactId,
-      source: "api" as const,
-      kesherNumTransaction: num,
-      kesherObligationReference: s(r.ObligationReference),
-      uniqNum: s(r.Uniq),
-      amount: Number(r.Total ?? 0) / 100,
-      currency: currencyToCode(r.Currency),
-      transactionDate: r.TranDate ? new Date(String(r.TranDate)) : new Date(),
-      transactionType: transactionTypeToEnum(r.TransactionType),
-      chargeOptionType: chargeOptionToEnum(r.ChargeOptionType),
-      statusCode: r.StatusCode != null ? Number(r.StatusCode) : null,
-      statusText: s(r.Status),
-      cardLast4: last4(r.NumCard),
-      cardExpiry: s(r.ExpireDate),
-      authNum: s(r.OKNum),
-      receiptDocNumber: doc.docNum ?? s(r.DocNumber),
-      receiptLink: doc.pdf,
-      payerName:
-        [s(r.FirstName), s(r.LastName)].filter(Boolean).join(" ").trim() || s(r.ReceiptName) || s(r.Name),
-      payerPhone: s(r.Phone) || s(r.Phone2),
-      projectName: s(r.ProjectName),
-      kind: obl.kind as "income" | "expense",
-    };
-    if (existing) await prisma.transaction.update({ where: { id: existing.id }, data });
-    else await prisma.transaction.create({ data });
-    attached++;
+    if (num && want.has(num) && (await attachRow(obl, r))) attached++;
   }
+  return { ok: true, attached };
+}
+
+/** Paste an אסמכתא (obligation reference) or a transaction number: every matching Kesher transaction is attached here. */
+export async function attachKesherByReference(
+  obligationId: number,
+  reference: string,
+): Promise<{ ok: boolean; message?: string; attached: number }> {
+  const ref = reference.trim();
+  if (!ref) return { ok: false, message: "יש להזין אסמכתא", attached: 0 };
+  const obl = await prisma.obligation.findUnique({ where: { id: obligationId } });
+  if (!obl) return { ok: false, message: "התחייבות לא נמצאה", attached: 0 };
+  const { rows, error } = await fetchKesherRows("2015-01-01", new Date(Date.now() + 86400000).toISOString().slice(0, 10));
+  if (error) return { ok: false, message: error, attached: 0 };
+  const matched = rows.filter(
+    (r) => s(r.ObligationReference) === ref || s(r.NumTransaction) === ref || s(r.Id) === ref,
+  );
+  if (!matched.length) return { ok: false, message: "לא נמצאו ב״קשר״ עסקאות עם האסמכתא הזאת", attached: 0 };
+  let attached = 0;
+  for (const r of matched) if (await attachRow(obl, r)) attached++;
+  // Track the reference so future payments of that hok attach here automatically.
+  const oRef = s(matched[0].ObligationReference);
+  if (oRef && oRef !== "0" && !obl.kesherObligationReference) {
+    const taken = await prisma.obligation.findUnique({ where: { kesherObligationReference: oRef }, select: { id: true } });
+    if (!taken) await prisma.obligation.update({ where: { id: obl.id }, data: { kesherObligationReference: oRef } });
+  }
+  if (!attached) return { ok: false, message: "העסקאות שנמצאו כבר שייכות להתחייבות אחרת", attached: 0 };
   return { ok: true, attached };
 }

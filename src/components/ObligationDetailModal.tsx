@@ -62,6 +62,25 @@ export function ObligationDetailModal({
       setImpBusy(false);
     }
   }
+  const [impRef, setImpRef] = useState("");
+  async function impByRef() {
+    if (!impRef.trim()) return;
+    setImpBusy(true);
+    try {
+      const r = await api<{ attached: number }>(`/api/obligations/${obligation.id}/kesher-transactions`, {
+        method: "POST",
+        body: { reference: impRef.trim() },
+      });
+      uiAlert(`יובאו ${r.attached} עסקאות`);
+      setImpRef("");
+      setImpOpen(false);
+      onChanged();
+    } catch (e) {
+      uiAlert(e instanceof Error ? e.message : "שגיאה");
+    } finally {
+      setImpBusy(false);
+    }
+  }
   async function impAttach() {
     if (!impSel.size) return;
     setImpBusy(true);
@@ -802,6 +821,24 @@ export function ObligationDetailModal({
 
           {impOpen && (
             <div className="mb-3 rounded-xl border border-brand-100 bg-brand-50/40 p-3">
+              <div className="mb-3 border-b border-brand-100 pb-3">
+                <label className="label">ייבוא לפי אסמכתא (או מספר עסקה) מקשר</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    className="input max-w-[14rem]"
+                    dir="ltr"
+                    placeholder="הדבק אסמכתא"
+                    value={impRef}
+                    onChange={(e) => setImpRef(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && impByRef()}
+                  />
+                  <button className="btn-primary !py-1.5 text-sm" disabled={impBusy || !impRef.trim()} onClick={impByRef}>
+                    {impBusy ? "מייבא…" : "ייבא"}
+                  </button>
+                </div>
+                <p className="mt-1 text-xs text-gray-500">כל העסקאות ב״קשר״ עם האסמכתא הזאת יירשמו בהתחייבות זו.</p>
+              </div>
+              <div className="mb-2 text-xs font-semibold text-gray-500">או חיפוש לפי תאריכים</div>
               <div className="mb-2 flex flex-wrap items-end gap-2">
                 <div>
                   <label className="label">מתאריך</label>
