@@ -65,6 +65,8 @@ interface Row {
   note: string | null;
   inGilyon: boolean;
   obligationId: number | null;
+  autoPaid?: number;
+  autoMethod?: string | null;
 }
 
 // Sum amounts per currency (a גיליון can mix ₪/$/€…) → "₪100 · $50".
@@ -526,7 +528,14 @@ export default function SpecialDonationsPage() {
                         <td className="td">{formatCurrency(r.amount, r.currency)}</td>
                         <td className="td whitespace-nowrap">
                           {(() => {
-                            const p = parsePaid(r.note);
+                            const manual = parsePaid(r.note);
+                            // Typed by hand wins; otherwise take what the linked obligation actually collected.
+                            const p =
+                              manual && (manual.paid > 0 || manual.method)
+                                ? manual
+                                : r.autoPaid && r.autoPaid > 0
+                                  ? { paid: r.autoPaid, method: r.autoMethod ?? "" }
+                                  : null;
                             return p && (p.paid > 0 || p.method) ? (
                               <span className={p.paid >= Number(r.amount) && p.paid > 0 ? "text-green-700" : "text-amber-700"}>
                                 {formatCurrency(p.paid, r.currency)}

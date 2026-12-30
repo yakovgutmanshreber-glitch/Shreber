@@ -65,7 +65,27 @@ export const GET = handler(async () => {
     if (cid != null && summaries[cid]) summaries[cid].communications.push({ date: c.date, note: c.note });
   }
 
-  return serialize({ records, gilyonot, latestGilyonId: gilyonot[0]?.id ?? null, contactSummaries: summaries });
+  // "שולם" computed from the linked obligation's successful charges (so it need not be typed by hand).
+  const oblIds = [...new Set(records.map((r) => r.obligationId).filter((x): x is number => x != null))];
+  const paidTx = oblIds.length
+    ? await prisma.transaction.findMany({
+        where: { obligationId: { in: oblIds }, statusCode: { in: [...TX_SUCCESS] }, transactionType: "debit" },
+        select: { obligationId: true, amount: true, chargeOptionType: true, transactionDate: true },
+        orderBy: { transactionDate: "desc" },
+      })
+    : [];
+  const autoByObl = new Map<number, { paid: number; method: string | null }>();
+  for (const t of paidTx) {
+    const cur = autoByObl.get(t.obligationId!) ?? { paid: 0, method: t.chargeOptionType };
+    cur.paid += Number(t.amount);
+    autoByObl.set(t.obligationId!, cur);
+  }
+  const withAuto = records.map((r) => {
+    const a = r.obligationId != null ? autoByObl.get(r.obligationId) : undefined;
+    return a ? { ...r, autoPaid: a.paid, autoMethod: a.method } : r;
+  });
+
+  return serialize({ records: withAuto, gilyonot, latestGilyonId: gilyonot[0]?.id ?? null, contactSummaries: summaries });
 });
 
 export const POST = handler(async (req) => {
