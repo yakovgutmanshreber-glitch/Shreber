@@ -1,5 +1,6 @@
 "use client";
 
+import { TxNote } from "@/components/SplitNote";
 import { confirmDialog, uiAlert } from "@/components/AppDialog";
 import { EmailToInput } from "@/components/EmailToInput";
 import { useEffect, useState, useCallback, useRef, use } from "react";
@@ -891,7 +892,7 @@ export default function ContactProfile({ params }: { params: Promise<{ id: strin
                         <td className="td">
                           <TxStatusBadge code={t.statusCode} text={t.statusText} />
                         </td>
-                        <td className="td text-gray-500">{t.comment ?? "—"}</td>
+                        <td className="td text-gray-500"><TxNote t={t as never} /></td>
                       </tr>
                     ))}
                 </tbody>

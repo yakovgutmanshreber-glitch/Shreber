@@ -1,5 +1,6 @@
 "use client";
 
+import { TxNote } from "@/components/SplitNote";
 import { useEffect, useState, useCallback, useMemo } from "react";
 import Link from "next/link";
 import { api, peek } from "@/lib/client";
@@ -1001,7 +1002,7 @@ function UnlinkedReport() {
                     <td className="td">
                       <TxStatusBadge code={t.statusCode} text={t.statusText} />
                     </td>
-                    <td className="td max-w-[16rem] whitespace-pre-wrap text-slate-500">{t.comment ?? "—"}</td>
+                    <td className="td max-w-[16rem] whitespace-pre-wrap text-slate-500"><TxNote t={t as never} /></td>
                     <td className="td text-left">
                       <div className="flex flex-col items-end gap-1">
                         <button

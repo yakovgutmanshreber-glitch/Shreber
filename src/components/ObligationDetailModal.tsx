@@ -1,5 +1,6 @@
 "use client";
 
+import { TxNote } from "@/components/SplitNote";
 import { confirmDialog, uiAlert } from "@/components/AppDialog";
 import { useState, useEffect, useCallback, Fragment } from "react";
 import { deleteTransactionEverywhere } from "@/lib/deleteTransaction";
@@ -1110,7 +1111,7 @@ export function ObligationDetailModal({
                           text={(t as { statusText?: string | null }).statusText}
                         />
                       </td>
-                      <td className="td text-gray-500">{t.comment ?? "—"}</td>
+                      <td className="td text-gray-500"><TxNote t={t as never} /></td>
                       <td className="td text-left" onClick={(e) => e.stopPropagation()}>
                         {t.source === "api" ? (
                           // Kesher-sourced transactions are read-only (§8.3).
