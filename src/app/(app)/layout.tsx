@@ -4,6 +4,7 @@ import { Sidebar } from "@/components/Sidebar";
 import { TodayTasksPopup } from "@/components/TodayTasksPopup";
 import { NavMemory } from "@/components/NavMemory";
 import { AppDialogHost } from "@/components/AppDialog";
+import { Prefetch } from "@/components/Prefetch";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const session = await auth();
@@ -21,6 +22,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <TodayTasksPopup />
       <NavMemory />
       <AppDialogHost />
+      <Prefetch />
     </div>
   );
 }

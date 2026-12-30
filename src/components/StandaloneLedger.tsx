@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useState, useCallback } from "react";
 import { deleteTransactionEverywhere } from "@/lib/deleteTransaction";
-import { api } from "@/lib/client";
+import { api, peek } from "@/lib/client";
 import { formatCurrency, formatMoney, formatDate } from "@/lib/format";
 import { PAYMENT_METHOD, statusLabel } from "@/lib/constants";
 import { Modal, PageHeader, ObligationStatusBadge, EmptyState, ConfirmButton } from "@/components/ui";
@@ -84,9 +84,12 @@ type ObligationDetail = ObligationData & {
 
 export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
   const title = kind === "income" ? "הכנסות" : "הוצאות";
-  const [obligations, setObligations] = useState<Obligation[]>([]);
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [loading, setLoading] = useState(true);
+  const oblPath = `/api/obligations?standalone=true&kind=${kind}`;
+  const txPath = `/api/transactions?loose=true&kind=${kind}`;
+  // Seed from the last fetch in this tab (stale-while-revalidate): returning to the tab shows data at once.
+  const [obligations, setObligations] = useState<Obligation[]>(() => peek<Obligation[]>(oblPath) ?? []);
+  const [transactions, setTransactions] = useState<Transaction[]>(() => peek<Transaction[]>(txPath) ?? []);
+  const [loading, setLoading] = useState(() => !peek(oblPath));
   const [oblOpen, setOblOpen] = useState(false);
   const [txOpen, setTxOpen] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -105,16 +108,16 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
   }
 
   const load = useCallback(async () => {
-    setLoading(true);
+    if (!peek(oblPath)) setLoading(true);
     const [obl, tx] = await Promise.all([
-      api<Obligation[]>(`/api/obligations?standalone=true&kind=${kind}`),
+      api<Obligation[]>(oblPath),
       // Loose entries (not tied to an obligation) — may be linked to a customer (שייך).
-      api<Transaction[]>(`/api/transactions?loose=true&kind=${kind}`),
+      api<Transaction[]>(txPath),
     ]);
     setObligations(obl);
     setTransactions(tx);
     setLoading(false);
-  }, [kind]);
+  }, [kind, oblPath, txPath]);
 
   useEffect(() => {
     load();
