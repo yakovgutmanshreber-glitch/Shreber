@@ -358,6 +358,22 @@ export default function SpecialDonationsPage() {
               items={groups.map((g) => ({ id: String(g.id), name: g.name }))}
             />
           )}
+          <button
+            className="btn-secondary whitespace-nowrap"
+            title="מעתיק לכאן כל התחייבות הכנסה של איש קשר שקטגוריה שלה מוגדרת לתרומות ועדיין לא מופיעה"
+            onClick={async () => {
+              if (!(await confirmDialog("להעתיק לכאן את כל ההתחייבויות מקטגוריות תרומה שעדיין לא מופיעות? שורות קיימות לא ישונו."))) return;
+              try {
+                const r = await api<{ checked: number; created: number }>("/api/special-donations/sync", { method: "POST" });
+                uiAlert(r.created ? `הועתקו ${r.created} התחייבויות` : "אין התחייבויות חדשות להעתקה");
+                load();
+              } catch (e) {
+                uiAlert(e instanceof Error ? e.message : "שגיאה");
+              }
+            }}
+          >
+            ⇄ העתק התחייבויות חסרות
+          </button>
           <button className="btn-secondary whitespace-nowrap" onClick={() => setManageOpen(true)}>
             ⚙ ניהול רשימות
           </button>
