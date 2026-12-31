@@ -201,6 +201,14 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
     .sort((x, y) => byDate(x.date, y.date));
   // Month headers: computed once per render in a single pass (formatting dates per row inside the JSX was slow).
   const monthFmt = new Intl.DateTimeFormat("he-IL", { month: "long", year: "numeric", timeZone: "Asia/Jerusalem" });
+  const [collapsedMonths, setCollapsedMonths] = useState<Set<string>>(new Set());
+  const toggleMonth = (k: string) =>
+    setCollapsedMonths((p) => {
+      const n = new Set(p);
+      if (n.has(k)) n.delete(k);
+      else n.add(k);
+      return n;
+    });
   const monthKeys = rows.map((r) => monthFmt.format(new Date(r.date)));
   const monthInfo = new Map<string, { count: number; sum: number }>();
   rows.forEach((r, i) => {
@@ -298,6 +306,15 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
         <EmptyState message={search || catFilter || statusFilter ? "אין רשומות תואמות" : "אין רשומות"} />
       ) : (
         <div className="card overflow-x-auto">
+          <div className="flex justify-end border-b border-gray-100 px-3 py-2">
+            <button
+              type="button"
+              className="text-sm font-medium text-brand-600 hover:underline"
+              onClick={() => setCollapsedMonths(collapsedMonths.size > 0 ? new Set() : new Set(monthKeys))}
+            >
+              {collapsedMonths.size > 0 ? "פרוס הכל" : "כווץ הכל"}
+            </button>
+          </div>
           <table className="w-full">
             <thead className="border-b border-gray-200 bg-gray-50">
               <tr>
@@ -325,13 +342,14 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
                 return (
                   <Fragment key={r.key}>
                     {newMonth && (
-                      <tr className="bg-brand-50">
+                      <tr className="cursor-pointer bg-brand-50 hover:bg-brand-100/60" onClick={() => toggleMonth(mKey)}>
                         <td colSpan={9} className="px-4 py-2 text-sm font-semibold text-brand-700">
+                          <span className="ml-2 text-brand-400">{collapsedMonths.has(mKey) ? "▸" : "▾"}</span>
                           {mKey} · {inMonth.count} רשומות · עבר: {formatCurrency(monthSum)}
                         </td>
                       </tr>
                     )}
-                    {o ? (
+                    {collapsedMonths.has(mKey) ? null : o ? (
                       <tr className="cursor-pointer hover:bg-gray-50" onClick={() => openObligation(o.id)}>
                         <td className="td num whitespace-nowrap text-gray-500">{formatDate(o.startDate)}</td>
                         <td className="td">{o.payerName || "—"}</td>
