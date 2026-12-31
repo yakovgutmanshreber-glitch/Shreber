@@ -341,9 +341,14 @@ export function StandaloneLedger({ kind }: { kind: "income" | "expense" }) {
                 const t = r.t;
                 return (
                   <Fragment key={r.key}>
+                    {newMonth && idx > 0 && (
+                      <tr aria-hidden="true" className="!border-0">
+                        <td colSpan={9} className="!border-0 bg-white p-0" style={{ height: 14 }} />
+                      </tr>
+                    )}
                     {newMonth && (
-                      <tr className="cursor-pointer bg-brand-50 hover:bg-brand-100/60" onClick={() => toggleMonth(mKey)}>
-                        <td colSpan={9} className="px-4 py-2 text-sm font-semibold text-brand-700">
+                      <tr className="cursor-pointer border-y-2 border-brand-200 bg-brand-50 hover:bg-brand-100/70" onClick={() => toggleMonth(mKey)}>
+                        <td colSpan={9} className="px-4 py-3.5 text-base font-bold text-brand-700">
                           <span className="ml-2 text-brand-400">{collapsedMonths.has(mKey) ? "▸" : "▾"}</span>
                           {mKey} · {inMonth.count} רשומות · עבר: {formatCurrency(monthSum)}
                         </td>
