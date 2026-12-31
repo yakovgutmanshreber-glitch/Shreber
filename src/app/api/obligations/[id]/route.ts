@@ -137,10 +137,10 @@ export const PATCH = handler(async (req, ctx) => {
   // changes — otherwise a stale amountIls lingers and inflates every total that uses
   // it (e.g. lowering 3600→300 left amountIls=3600 → committed = 3600×payments).
   let fx: { exchangeRate: number | null; amountIls: number | null } | undefined;
-  if (data.recurringAmount !== undefined || data.currency !== undefined) {
+  if (data.recurringAmount !== undefined || data.currency !== undefined || data.startDate !== undefined) {
     const newAmount = Number(data.recurringAmount ?? existing.recurringAmount);
     const newCurrency = data.currency ?? existing.currency;
-    fx = await convertToIls(newAmount, newCurrency);
+    fx = await convertToIls(newAmount, newCurrency, data.startDate ?? existing.startDate);
   }
 
   const obligation = await prisma.obligation.update({

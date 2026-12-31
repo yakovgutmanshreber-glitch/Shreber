@@ -4,6 +4,7 @@ import { transactionSchema } from "@/lib/schemas";
 import { kesher, KesherConfigError } from "@/lib/kesher/client";
 import { SPLIT_PREFIX } from "@/lib/payment-allocation";
 import { transmittedAlready } from "@/lib/obligation-delete";
+import { convertToIls } from "@/lib/currency";
 import { syncDonationFromObligation } from "@/lib/donation-obligation";
 
 async function getId(ctx: { params: Promise<Record<string, string>> }) {
@@ -17,10 +18,23 @@ export const PATCH = handler(async (req, ctx) => {
   const id = await getId(ctx);
   const body = await req.json();
   const data = transactionSchema.partial().parse(body);
-  const before = await prisma.transaction.findUnique({ where: { id }, select: { categoryId: true, obligationId: true } });
+  const before = await prisma.transaction.findUnique({
+    where: { id },
+    select: { categoryId: true, obligationId: true, amount: true, currency: true, transactionDate: true, source: true },
+  });
+  // The ₪ value follows the amount / currency / DATE of the transaction (that day's rate for a past date).
+  // Kesher-sourced rows keep what Kesher reported.
+  let fx: { exchangeRate: number | null; amountIls: number | null } | undefined;
+  if (before && before.source !== "api" && (data.amount !== undefined || data.currency !== undefined || data.transactionDate !== undefined)) {
+    fx = await convertToIls(
+      Number(data.amount ?? before.amount),
+      data.currency ?? before.currency,
+      data.transactionDate ?? before.transactionDate,
+    );
+  }
   const transaction = await prisma.transaction.update({
     where: { id },
-    data,
+    data: fx ? { ...data, exchangeRate: fx.exchangeRate, amountIls: fx.amountIls } : data,
     include: { obligation: true, contact: true },
   });
   // A category picked on the transaction itself: when it is the ONLY charge of its obligation, the

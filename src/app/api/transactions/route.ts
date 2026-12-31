@@ -49,7 +49,7 @@ export const POST = handler(async (req) => {
     if (!data.statusText) data.statusText = "התקבל";
   }
 
-  const { exchangeRate, amountIls } = await convertToIls(Number(data.amount), data.currency);
+  const { exchangeRate, amountIls } = await convertToIls(Number(data.amount), data.currency, data.transactionDate);
   const transaction = await prisma.transaction.create({
     data: { ...data, exchangeRate, amountIls },
     include: { obligation: true, contact: true },

@@ -34,7 +34,7 @@ export const GET = handler(async (req) => {
 export const POST = handler(async (req) => {
   const body = await req.json();
   const data = obligationSchema.parse(body);
-  const { exchangeRate, amountIls } = await convertToIls(Number(data.recurringAmount), data.currency);
+  const { exchangeRate, amountIls } = await convertToIls(Number(data.recurringAmount), data.currency, data.startDate);
 
   // An income obligation of a contact in a גליון category also belongs in the
   // תרומות מיוחדות tab — create the linked SpecialDonation alongside it.
