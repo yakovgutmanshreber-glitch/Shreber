@@ -2,9 +2,8 @@ import { prisma } from "@/lib/prisma";
 import { handler, serialize } from "@/lib/api";
 import { obligationSchema } from "@/lib/schemas";
 import { convertToIls } from "@/lib/currency";
+import { isDonationCategory } from "@/lib/donation-obligation";
 
-// The mainCategory that groups issues (גליונות). Accept both spellings.
-const GILYON_NAMES = ["גיליון", "גליון"];
 const UNLIMITED_PAYMENTS = new Set([999, 9999]);
 
 export const GET = handler(async (req) => {
@@ -42,7 +41,7 @@ export const POST = handler(async (req) => {
   const category = data.categoryId
     ? await prisma.category.findUnique({ where: { id: data.categoryId } })
     : null;
-  const isGilyon = !!category && GILYON_NAMES.includes(category.mainCategory);
+  const isGilyon = isDonationCategory(category); // a גיליון OR any category marked for תרומות לפי קטגוריה
   const toSpecialDonation = isGilyon && data.kind === "income" && !!data.contactId;
 
   const obligation = await prisma.$transaction(async (tx) => {
