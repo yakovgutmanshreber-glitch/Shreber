@@ -14,6 +14,7 @@ import { Modal, EmptyState, ConfirmButton } from "@/components/ui";
 import { ListManager } from "@/components/ListManager";
 import { AmountInput } from "@/components/AmountInput";
 import { SpecialDonationForm as DonationForm } from "@/components/SpecialDonationForm";
+import { DonationCopyPicker } from "@/components/DonationCopyPicker";
 import { DonationChargeModal } from "@/components/DonationChargeModal";
 
 interface ListOption {
@@ -111,6 +112,7 @@ export default function SpecialDonationsPage() {
   const [threshold, setThreshold] = usePersistedState<number | "">("sd:threshold", ""); // obligation amount filter
 
   const [fileMap, setFileMap] = useState<Record<string, { id: number; name: string; type: string }[]>>({});
+  const [copyOpen, setCopyOpen] = useState(false);
   const load = useCallback(async () => {
     api<Record<string, { id: number; name: string; type: string }[]>>("/api/special-donation-files?all=1").then(setFileMap).catch(() => {});
     const [data, cts, opts] = await Promise.all([
@@ -358,21 +360,8 @@ export default function SpecialDonationsPage() {
               items={groups.map((g) => ({ id: String(g.id), name: g.name }))}
             />
           )}
-          <button
-            className="btn-secondary whitespace-nowrap"
-            title="מעתיק לכאן כל התחייבות הכנסה של איש קשר שקטגוריה שלה מוגדרת לתרומות ועדיין לא מופיעה"
-            onClick={async () => {
-              if (!(await confirmDialog("להעתיק לכאן את כל ההתחייבויות מקטגוריות תרומה שעדיין לא מופיעות? שורות קיימות לא ישונו."))) return;
-              try {
-                const r = await api<{ checked: number; created: number }>("/api/special-donations/sync", { method: "POST" });
-                uiAlert(r.created ? `הועתקו ${r.created} התחייבויות` : "אין התחייבויות חדשות להעתקה");
-                load();
-              } catch (e) {
-                uiAlert(e instanceof Error ? e.message : "שגיאה");
-              }
-            }}
-          >
-            ⇄ העתק התחייבויות חסרות
+          <button className="btn-secondary whitespace-nowrap" onClick={() => setCopyOpen(true)}>
+            ⇄ העתק התחייבויות
           </button>
           <button className="btn-secondary whitespace-nowrap" onClick={() => setManageOpen(true)}>
             ⚙ ניהול רשימות
@@ -777,6 +766,7 @@ export default function SpecialDonationsPage() {
         </>
       )}
 
+      <DonationCopyPicker open={copyOpen} onClose={() => setCopyOpen(false)} gilyonot={gilyonot.map((g) => ({ id: g.id, name: `${g.mainCategory} › ${g.category}` }))} onDone={load} />
       <Modal open={manageOpen} onClose={() => setManageOpen(false)} title="ניהול רשימות" wide>
         <div className="grid gap-6 sm:grid-cols-2">
           <ListManager
